@@ -313,6 +313,17 @@ export type RoomWallFeatureKind =
   | 'arched_alcove'
   | 'limewash_plaster';
 
+export interface KitchenApplianceCutoutSpec {
+  /** Center offset along wall in room cm */
+  centerCm: number;
+  /** Clear opening width in cm (typically 60–62) */
+  widthCm: number;
+  /** Bottom elevation in cm (e.g. 0 for fridge, 84 for oven) */
+  bottomCm: number;
+  /** Top elevation in cm (e.g. 196 for fridge, 144 for oven) */
+  topCm: number;
+}
+
 export interface KitchenCabinetRunSpec {
   wall: 'back' | 'left';
   /** Start offset along wall in cm (from -halfSpan to +halfSpan) */
@@ -329,6 +340,10 @@ export interface KitchenCabinetRunSpec {
   tallColumnRightCm?: number;
   /** Optional recessed stainless/granite sink cutout center offset along wall (cm) */
   sinkCenterCm?: number;
+  /** Optional 60 cm base bay cutout center offset for flush under-counter dishwasher (cm) */
+  dishwasherCenterCm?: number;
+  /** Optional hollow framed appliance niches inside tall cabinet columns (ovens, microwaves, espresso, fridge) */
+  applianceCutouts?: KitchenApplianceCutoutSpec[];
 }
 
 export interface KitchenIslandSpec {
@@ -398,6 +413,8 @@ export interface ComposedRoomPlacement {
   rotYDeg: number;
   /** Optional uniform scale multiplier (default 1) */
   scaleOverride?: number;
+  /** Optional curated finish ID from the sub-asset's finishes[] to match the room's color palette */
+  finishId?: string;
   /** True for rugs, ceiling lights, wall-mounted pieces, countertop appliances/faucets, and table-top decor */
   allowOverlap?: boolean;
 }

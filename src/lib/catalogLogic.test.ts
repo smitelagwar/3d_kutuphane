@@ -460,14 +460,14 @@ test('all 16 salon, runner, and bathroom rugs ship with curated 3-tone designer 
   assert.match(triTonePy, /Anadolu Terracotta & Ekru/);
 });
 
-test('Phase 1 (389/920 assets: Banyo, Salon, Oda Tasarımları) ship with curated multi-part retail color combinations & zero flat monochrome finishes', async () => {
+test('Phase 1 (414/945 assets: Banyo, Salon, Oda Tasarımları) ship with curated multi-part retail color combinations & zero flat monochrome finishes', async () => {
   const { isRugAsset } = await import('./catalogData');
   const { isPhase1RetailAsset } = await import('./retailColorCombos');
 
   const phase1Assets = INITIAL_TURKISH_ASSETS.filter((a) => isPhase1RetailAsset(a));
   const phase2Assets = INITIAL_TURKISH_ASSETS.filter((a) => !isPhase1RetailAsset(a));
 
-  assert.equal(phase1Assets.length, 389, `Expected 389 Phase 1 assets, got ${phase1Assets.length}`);
+  assert.equal(phase1Assets.length, 414, `Expected 414 Phase 1 assets, got ${phase1Assets.length}`);
   assert.equal(phase2Assets.length, 531, `Expected 531 Phase 2 assets, got ${phase2Assets.length}`);
 
   for (const asset of phase1Assets) {
@@ -921,10 +921,10 @@ test('all 107 authentic Turkish branded architectural, wardrobe, bookcase, study
   assert.equal(kidsToyHits.length, 32, `Expected 32 assets in Çocuk & Oyun, got ${kidsToyHits.length}`);
 });
 
-test('all 920 catalog assets pass strict Turkish retail market authenticity audit (23 non-Turkish foreign items pruned, zero foreign names, zero US imperial sizes, 920/920 TR brands)', async () => {
+test('all 945 catalog assets pass strict Turkish retail market authenticity audit (23 non-Turkish foreign items pruned, zero foreign names, zero US imperial sizes, 945/945 TR brands)', async () => {
   const { NON_TURKISH_PRUNED_IDS } = await import('./turkishMarketRegistry');
   assert.equal(NON_TURKISH_PRUNED_IDS.size, 23);
-  assert.equal(INITIAL_TURKISH_ASSETS.length, 920);
+  assert.equal(INITIAL_TURKISH_ASSETS.length, 945);
 
   for (const prunedId of NON_TURKISH_PRUNED_IDS) {
     assert.ok(

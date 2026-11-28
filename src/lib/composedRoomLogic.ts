@@ -259,7 +259,8 @@ export function buildComposedRoomBlenderScript(
       const bz = Number((p.yCm / 100).toFixed(3));
       const rz = Number(p.rotYDeg.toFixed(1));
       const isGlb = Boolean(sub?.modelSource?.gltfUrl);
-      return `    {"idx": ${idx + 1}, "id": ${JSON.stringify(p.assetId)}, "role": ${JSON.stringify(p.roleLabel)}, "loc": (${bx}, ${by}, ${bz}), "rot_z_deg": ${rz}, "is_glb": ${isGlb ? 'True' : 'False'}, "url": ${JSON.stringify(gltfUrl)}},`;
+      const finishKey = p.finishId ?? sub?.defaultFinishId ?? '';
+      return `    {"idx": ${idx + 1}, "id": ${JSON.stringify(p.assetId)}, "role": ${JSON.stringify(p.roleLabel)}, "finish_id": ${JSON.stringify(finishKey)}, "loc": (${bx}, ${by}, ${bz}), "rot_z_deg": ${rz}, "is_glb": ${isGlb ? 'True' : 'False'}, "url": ${JSON.stringify(gltfUrl)}},`;
     })
     .join('\n');
 

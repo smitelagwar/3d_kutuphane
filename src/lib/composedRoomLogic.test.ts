@@ -10,8 +10,8 @@ import {
 import { classifyAssetGroup } from './taxonomy';
 import { generateBlenderPythonScript } from './catalogLogic';
 
-test('all 24 curated Pinterest composed room sets exist, reference only valid catalog assets, stay in bounds, and have zero furniture collisions', () => {
-  assert.equal(COMPOSED_ROOM_ASSETS.length, 24, 'Expected 24 curated composed rooms');
+test('all 49 curated Pinterest composed room sets exist, reference only valid catalog assets, stay in bounds, and have zero furniture collisions', () => {
+  assert.equal(COMPOSED_ROOM_ASSETS.length, 49, 'Expected 49 curated composed rooms');
 
   const catalogById = new Map(INITIAL_TURKISH_ASSETS.map((a) => [a.id, a]));
   const allErrors: string[] = [];
@@ -37,18 +37,18 @@ test('all 24 curated Pinterest composed room sets exist, reference only valid ca
   assert.deepEqual(allErrors, [], `Composed room layout validation failed:\n${allErrors.join('\n')}`);
 });
 
-test('composed room taxonomy covers Mutfak (6), Salon (6), Yatak (5), Banyo (4), and Özel Alan (3)', () => {
+test('composed room taxonomy covers Mutfak (12), Salon (12), Yatak (12), Banyo (7), and Özel Alan (6)', () => {
   const counts = new Map<string, number>();
   for (const room of COMPOSED_ROOM_ASSETS) {
     const grp = classifyAssetGroup(room);
     counts.set(grp.id, (counts.get(grp.id) ?? 0) + 1);
   }
 
-  assert.equal(counts.get('oda-mutfak'), 6);
-  assert.equal(counts.get('oda-salon'), 6);
-  assert.equal(counts.get('oda-yatak'), 5);
-  assert.equal(counts.get('oda-banyo'), 4);
-  assert.equal(counts.get('oda-ozel'), 3);
+  assert.equal(counts.get('oda-mutfak'), 12);
+  assert.equal(counts.get('oda-salon'), 12);
+  assert.equal(counts.get('oda-yatak'), 12);
+  assert.equal(counts.get('oda-banyo'), 7);
+  assert.equal(counts.get('oda-ozel'), 6);
 });
 
 test('buildComposedRoomBom groups repeated chairs/stools cleanly and Blender script includes all placed sub-assets', () => {

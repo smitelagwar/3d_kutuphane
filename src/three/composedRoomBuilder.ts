@@ -274,6 +274,161 @@ function createArtCanvasTexture(palette: [string, string, string]): THREE.Canvas
   return tex;
 }
 
+function createCountertopStoneTexture(
+  baseHex: string,
+  maxAnisotropy: number,
+): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+
+  const bc = document.createElement('canvas');
+  bc.width = size;
+  bc.height = size;
+  const bctx = bc.getContext('2d')!;
+
+  const col = new THREE.Color(baseHex);
+  const luma = col.r * 0.299 + col.g * 0.587 + col.b * 0.114;
+  const isDark = luma < 0.34;
+  const isWarmTravertine = !isDark && col.r - col.b > 0.08;
+
+  ctx.fillStyle = `#${col.getHexString()}`;
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#909090';
+  bctx.fillRect(0, 0, size, size);
+
+  // Soft mineral clouding
+  for (let i = 0; i < 42; i++) {
+    const cx = (i * 131 + 23) % size;
+    const cy = (i * 193 + 47) % size;
+    const rad = 44 + (i % 68);
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+    grad.addColorStop(
+      0,
+      isDark
+        ? i % 2 === 0
+          ? 'rgba(255,255,255,0.045)'
+          : 'rgba(180,152,112,0.04)'
+        : i % 2 === 0
+          ? 'rgba(255,255,255,0.09)'
+          : 'rgba(130,118,104,0.055)',
+    );
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+  }
+
+  // Natural architectural stone veins
+  const veinCount = isDark ? 18 : isWarmTravertine ? 32 : 22;
+  for (let v = 0; v < veinCount; v++) {
+    const sy = (v * (size / veinCount) + (v % 3) * 14) % size;
+    if (isDark) {
+      // Nero Marquina refined white & subtle warm gold diagonal veins
+      ctx.strokeStyle =
+        v % 4 === 0 ? 'rgba(214, 188, 146, 0.22)' : 'rgba(238, 240, 244, 0.20)';
+      ctx.lineWidth = v % 3 === 0 ? 2.1 : 1.0;
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.bezierCurveTo(
+        size * 0.28,
+        sy + (v % 2 === 0 ? 52 : -44),
+        size * 0.68,
+        sy + (v % 2 === 0 ? -36 : 48),
+        size,
+        sy + (v % 2 === 0 ? 28 : -24),
+      );
+      ctx.stroke();
+    } else if (isWarmTravertine) {
+      // Horizontal travertine mineral bands
+      ctx.strokeStyle =
+        v % 2 === 0 ? 'rgba(154, 134, 108, 0.24)' : 'rgba(255, 250, 242, 0.26)';
+      ctx.lineWidth = 2.0 + (v % 4);
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.bezierCurveTo(size * 0.35, sy + 5, size * 0.7, sy - 5, size, sy + 2);
+      ctx.stroke();
+      bctx.strokeStyle = '#767676';
+      bctx.lineWidth = 1.6;
+      bctx.stroke();
+    } else {
+      // Calacatta subtle grey-gold flowing marble veins
+      ctx.strokeStyle =
+        v % 5 === 0 ? 'rgba(182, 160, 128, 0.26)' : 'rgba(132, 136, 142, 0.24)';
+      ctx.lineWidth = v % 3 === 0 ? 3.2 : 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.bezierCurveTo(
+        size * 0.32,
+        sy + (v % 2 === 0 ? 44 : -38),
+        size * 0.66,
+        sy + (v % 2 === 0 ? -28 : 42),
+        size,
+        sy + (v % 2 === 0 ? 22 : -18),
+      );
+      ctx.stroke();
+    }
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2, 1);
+  map.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+
+  const bump = new THREE.CanvasTexture(bc);
+  bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+  bump.repeat.set(2, 1);
+  bump.anisotropy = Math.min(4, Math.max(1, maxAnisotropy));
+
+  return { map, bump };
+}
+
+function createCabinetVeneerTexture(
+  baseHex: string,
+  maxAnisotropy: number,
+): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const col = new THREE.Color(baseHex);
+  const toRgb = (delta: number) => {
+    const r = Math.min(255, Math.max(0, Math.round((col.r + delta) * 255)));
+    const g = Math.min(255, Math.max(0, Math.round((col.g + delta) * 255)));
+    const b = Math.min(255, Math.max(0, Math.round((col.b + delta) * 255)));
+    return `rgb(${r},${g},${b})`;
+  };
+
+  ctx.fillStyle = toRgb(0);
+  ctx.fillRect(0, 0, size, size);
+
+  // Fine vertical Italian timber veneer grain
+  for (let x = 0; x < size; x += 4) {
+    const delta = (((x * 19 + 11) % 13) - 6) * 0.0055;
+    ctx.fillStyle = toRgb(delta);
+    ctx.fillRect(x, 0, 4, size);
+  }
+  ctx.strokeStyle = toRgb(-0.045);
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 24; i++) {
+    const gx = (i * 11 + 5) % size;
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.bezierCurveTo(gx + 3, size * 0.35, gx - 3, size * 0.7, gx, size);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  return tex;
+}
+
 interface ShellMaterialRefs {
   wallMat: THREE.MeshStandardMaterial;
   accentWallMat: THREE.MeshStandardMaterial;
@@ -291,6 +446,7 @@ function buildKitchenRunGroup(
   shell: ComposedRoomShellSpec,
   mats: ShellMaterialRefs,
   registerGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  registerMat: <T extends THREE.Material>(m: T) => T,
 ): THREE.Group {
   const g = new THREE.Group();
   g.name = `KitchenRun_${run.wall}`;
@@ -309,37 +465,188 @@ function buildKitchenRunGroup(
 
   const localRun = new THREE.Group();
 
-  // Left tall appliance/pantry tower
+  // Dark recessed appliance niche liner & undermount sink interior materials
+  const nicheLinerMat = registerMat(
+    new THREE.MeshStandardMaterial({
+      color: '#191C22',
+      roughness: 0.65,
+      metalness: 0.15,
+    }),
+  );
+  const sinkBasinMat = registerMat(
+    new THREE.MeshStandardMaterial({
+      color: '#2B3038',
+      roughness: 0.34,
+      metalness: 0.68,
+    }),
+  );
+  const sinkDrainMat = registerMat(
+    new THREE.MeshStandardMaterial({
+      color: '#D8DFE8',
+      roughness: 0.16,
+      metalness: 0.94,
+    }),
+  );
+
+  // Helper: Build a full-height tall cabinet section, carving true hollow framed niches
+  // around any built-in appliance cutouts (ovens, microwaves, espresso machines, fridges)
+  const buildTallSection = (
+    secStartLocal: number,
+    secWidth: number,
+    frontMat: THREE.Material,
+  ) => {
+    const colCount = Math.max(1, Math.round(secWidth / 0.64));
+    const colW = secWidth / colCount;
+    const cheekT = 0.024;
+    const backT = 0.03;
+
+    for (let c = 0; c < colCount; c++) {
+      const colStart = secStartLocal + c * colW;
+      const colCenter = colStart + colW / 2;
+      const colWorldStartCm = (colStart + centerAlongM) * 100;
+      const colWorldEndCm = (colStart + colW + centerAlongM) * 100;
+
+      const cutouts = (run.applianceCutouts ?? [])
+        .filter((co) => co.centerCm >= colWorldStartCm - 4 && co.centerCm <= colWorldEndCm + 4)
+        .sort((a, b) => a.bottomCm - b.bottomCm);
+
+      const hasFloorCutout = cutouts.some((co) => co.bottomCm <= 12);
+
+      // Recessed dark toe-kick plinth under every non-floor-cutout column
+      if (!hasFloorCutout) {
+        const kick = new THREE.Mesh(
+          registerGeo(new THREE.BoxGeometry(colW - 0.008, plinthH, depthM - 0.07)),
+          mats.hardwareMat,
+        );
+        kick.position.set(colCenter, plinthH / 2, (depthM - 0.07) / 2);
+        localRun.add(kick);
+      }
+
+      if (cutouts.length === 0) {
+        // Solid tall pantry/cabinet column with recessed seam & vertical pull
+        const body = new THREE.Mesh(
+          registerGeo(new THREE.BoxGeometry(colW - 0.008, tallH - plinthH, depthM)),
+          frontMat,
+        );
+        body.position.set(colCenter, plinthH + (tallH - plinthH) / 2, depthM / 2);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        localRun.add(body);
+
+        const pull = new THREE.Mesh(
+          registerGeo(new THREE.BoxGeometry(0.014, 0.34, 0.024)),
+          mats.hardwareMat,
+        );
+        pull.position.set(colStart + colW - 0.055, 1.18, depthM + 0.012);
+        localRun.add(pull);
+      } else {
+        // Framed hollow appliance column: full-height left & right cheeks + rear backing panel
+        const sideStartY = hasFloorCutout ? 0 : plinthH;
+        const sideH = tallH - sideStartY;
+        const cheekGeo = registerGeo(new THREE.BoxGeometry(cheekT, sideH, depthM));
+        for (const sx of [-1, 1]) {
+          const cheek = new THREE.Mesh(cheekGeo, frontMat);
+          cheek.position.set(
+            colCenter + sx * (colW / 2 - cheekT / 2 - 0.002),
+            sideStartY + sideH / 2,
+            depthM / 2,
+          );
+          cheek.castShadow = true;
+          cheek.receiveShadow = true;
+          localRun.add(cheek);
+        }
+
+        const rearPanel = new THREE.Mesh(
+          registerGeo(new THREE.BoxGeometry(colW - cheekT * 2, sideH, backT)),
+          nicheLinerMat,
+        );
+        rearPanel.position.set(colCenter, sideStartY + sideH / 2, backT / 2);
+        localRun.add(rearPanel);
+
+        // Fill solid cabinet boxes below, between, and above the appliance openings
+        const innerW = colW - cheekT * 2 - 0.004;
+        let cursorY = hasFloorCutout ? 0 : plinthH;
+
+        for (const co of cutouts) {
+          const botM = Math.max(cursorY, co.bottomCm / 100);
+          const topM = Math.min(tallH, co.topCm / 100);
+
+          if (botM - cursorY > 0.014) {
+            const segH = botM - cursorY;
+            const seg = new THREE.Mesh(
+              registerGeo(new THREE.BoxGeometry(innerW, segH, depthM)),
+              frontMat,
+            );
+            seg.position.set(colCenter, cursorY + segH / 2, depthM / 2);
+            seg.castShadow = true;
+            seg.receiveShadow = true;
+            localRun.add(seg);
+
+            // Add drawer handle on lower cabinet section (e.g. under eye-level oven)
+            if (segH >= 0.32) {
+              const drawPull = new THREE.Mesh(
+                registerGeo(new THREE.BoxGeometry(0.16, 0.012, 0.022)),
+                mats.hardwareMat,
+              );
+              drawPull.position.set(colCenter, botM - 0.065, depthM + 0.012);
+              localRun.add(drawPull);
+            }
+          }
+
+          // Subtle recessed shelf lip right under the opening
+          if (botM > 0.04) {
+            const shelf = new THREE.Mesh(
+              registerGeo(new THREE.BoxGeometry(innerW, 0.016, depthM - 0.01)),
+              frontMat,
+            );
+            shelf.position.set(colCenter, botM - 0.008, (depthM - 0.01) / 2);
+            localRun.add(shelf);
+          }
+
+          cursorY = Math.max(cursorY, topM);
+        }
+
+        // Upper cabinet cupboard above the topmost appliance
+        if (tallH - cursorY > 0.04) {
+          const topSegH = tallH - cursorY;
+          const upperBox = new THREE.Mesh(
+            registerGeo(new THREE.BoxGeometry(innerW, topSegH, depthM)),
+            frontMat,
+          );
+          upperBox.position.set(colCenter, cursorY + topSegH / 2, depthM / 2);
+          upperBox.castShadow = true;
+          upperBox.receiveShadow = true;
+          localRun.add(upperBox);
+
+          if (topSegH >= 0.25) {
+            const topPull = new THREE.Mesh(
+              registerGeo(new THREE.BoxGeometry(0.16, 0.012, 0.022)),
+              mats.hardwareMat,
+            );
+            topPull.position.set(colCenter, cursorY + 0.06, depthM + 0.012);
+            localRun.add(topPull);
+          }
+        }
+      }
+
+      // Crisp dark vertical shadow seam between adjacent tall columns
+      if (c > 0) {
+        const seam = new THREE.Mesh(
+          registerGeo(new THREE.BoxGeometry(0.007, tallH - plinthH, 0.014)),
+          mats.hardwareMat,
+        );
+        seam.position.set(colStart, plinthH + (tallH - plinthH) / 2, depthM - 0.001);
+        localRun.add(seam);
+      }
+    }
+  };
+
+  // Left & Right tall appliance/pantry towers
   if (tallLeftM > 0.05) {
-    const leftX = -totalLenM / 2 + tallLeftM / 2;
-    const tower = new THREE.Mesh(
-      registerGeo(new THREE.BoxGeometry(tallLeftM - 0.01, tallH - plinthH, depthM)),
-      mats.cabinetPrimaryMat,
-    );
-    tower.position.set(leftX, plinthH + (tallH - plinthH) / 2, depthM / 2);
-    tower.castShadow = true;
-    tower.receiveShadow = true;
-    localRun.add(tower);
-
-    const kick = new THREE.Mesh(
-      registerGeo(new THREE.BoxGeometry(tallLeftM - 0.02, plinthH, depthM - 0.06)),
-      mats.hardwareMat,
-    );
-    kick.position.set(leftX, plinthH / 2, (depthM - 0.06) / 2);
-    localRun.add(kick);
+    buildTallSection(-totalLenM / 2, tallLeftM, mats.cabinetPrimaryMat);
   }
-
-  // Right tall cabinet column
   if (tallRightM > 0.05) {
-    const rightX = totalLenM / 2 - tallRightM / 2;
-    const tower = new THREE.Mesh(
-      registerGeo(new THREE.BoxGeometry(tallRightM - 0.01, tallH - plinthH, depthM)),
-      mats.cabinetWoodMat,
-    );
-    tower.position.set(rightX, plinthH + (tallH - plinthH) / 2, depthM / 2);
-    tower.castShadow = true;
-    tower.receiveShadow = true;
-    localRun.add(tower);
+    buildTallSection(totalLenM / 2 - tallRightM, tallRightM, mats.cabinetPrimaryMat);
   }
 
   // Middle working base cabinet run
@@ -347,61 +654,189 @@ function buildKitchenRunGroup(
   const midEnd = totalLenM / 2 - tallRightM;
   const midLen = Math.max(0.6, midEnd - midStart);
   const midCenter = (midStart + midEnd) / 2;
+  const baseBodyH = baseHM - plinthH - counterThick;
 
-  const baseBody = new THREE.Mesh(
-    registerGeo(new THREE.BoxGeometry(midLen, baseHM - plinthH - counterThick, depthM - 0.01)),
-    mats.cabinetPrimaryMat,
-  );
-  baseBody.position.set(midCenter, plinthH + (baseHM - plinthH - counterThick) / 2, depthM / 2);
-  baseBody.castShadow = true;
-  baseBody.receiveShadow = true;
-  localRun.add(baseBody);
+  // Optionally carve out a clean 60.5 cm bay for an under-counter dishwasher
+  const dwLocalCenter =
+    typeof run.dishwasherCenterCm === 'number'
+      ? run.dishwasherCenterCm / 100 - centerAlongM
+      : null;
+  const dwHalfW = 0.304;
 
-  // Recessed dark toe-kick plinth
-  const plinth = new THREE.Mesh(
-    registerGeo(new THREE.BoxGeometry(midLen, plinthH, depthM - 0.08)),
-    mats.hardwareMat,
-  );
-  plinth.position.set(midCenter, plinthH / 2, (depthM - 0.08) / 2);
-  localRun.add(plinth);
+  const baseSegments: Array<[number, number]> =
+    dwLocalCenter !== null &&
+    dwLocalCenter - dwHalfW >= midStart - 0.02 &&
+    dwLocalCenter + dwHalfW <= midEnd + 0.02
+      ? [
+          [midStart, Math.max(midStart, dwLocalCenter - dwHalfW)],
+          [Math.min(midEnd, dwLocalCenter + dwHalfW), midEnd],
+        ].filter(([a, b]) => b - a > 0.06) as Array<[number, number]>
+      : [[midStart, midEnd]];
 
-  // Base cabinet door seams & minimal pulls
-  const doorCount = Math.max(2, Math.round(midLen / 0.58));
-  const doorW = midLen / doorCount;
-  const doorH = baseHM - plinthH - counterThick - 0.02;
-  const seamGeo = registerGeo(new THREE.BoxGeometry(0.008, doorH, 0.014));
   const handleGeo = registerGeo(new THREE.BoxGeometry(0.14, 0.012, 0.022));
-  for (let i = 0; i < doorCount; i++) {
-    const dx = midStart + (i + 0.5) * doorW;
-    if (i > 0) {
-      const seam = new THREE.Mesh(seamGeo, mats.hardwareMat);
-      seam.position.set(midStart + i * doorW, plinthH + doorH / 2 + 0.01, depthM - 0.002);
-      localRun.add(seam);
+  const doorH = baseBodyH - 0.02;
+  const seamGeo = registerGeo(new THREE.BoxGeometry(0.007, doorH, 0.014));
+
+  for (const [segStart, segEnd] of baseSegments) {
+    const segLen = segEnd - segStart;
+    const segMid = (segStart + segEnd) / 2;
+
+    // Lower solid carcass stops 15 cm below countertop so undermount sink basin drops cleanly into hollow cavity
+    const lowerH = Math.max(0.25, baseBodyH - 0.15);
+    const baseBody = new THREE.Mesh(
+      registerGeo(new THREE.BoxGeometry(segLen, lowerH, depthM - 0.01)),
+      mats.cabinetPrimaryMat,
+    );
+    baseBody.position.set(segMid, plinthH + lowerH / 2, depthM / 2);
+    baseBody.castShadow = true;
+    baseBody.receiveShadow = true;
+    localRun.add(baseBody);
+
+    // Full-height front cabinet door fascia covering the upper 15 cm cleanly
+    const upperFrontH = baseBodyH - lowerH;
+    const frontFascia = new THREE.Mesh(
+      registerGeo(new THREE.BoxGeometry(segLen, upperFrontH, 0.032)),
+      mats.cabinetPrimaryMat,
+    );
+    frontFascia.position.set(segMid, plinthH + lowerH + upperFrontH / 2, depthM - 0.021);
+    frontFascia.castShadow = true;
+    frontFascia.receiveShadow = true;
+    localRun.add(frontFascia);
+
+    // Side end panels closing the upper 15 cm at left/right edges of segment
+    const endPanelGeo = registerGeo(new THREE.BoxGeometry(0.024, upperFrontH, depthM - 0.01));
+    for (const ex of [segStart + 0.012, segEnd - 0.012]) {
+      const ep = new THREE.Mesh(endPanelGeo, mats.cabinetPrimaryMat);
+      ep.position.set(ex, plinthH + lowerH + upperFrontH / 2, depthM / 2);
+      localRun.add(ep);
     }
-    const handle = new THREE.Mesh(handleGeo, mats.hardwareMat);
-    handle.position.set(dx, baseHM - counterThick - 0.06, depthM + 0.012);
-    localRun.add(handle);
-  }
 
-  // Stone / Quartz Countertop slab
-  const counter = new THREE.Mesh(
-    registerGeo(new THREE.BoxGeometry(midLen + 0.01, counterThick, depthM + 0.025)),
-    mats.countertopMat,
-  );
-  counter.position.set(midCenter, baseHM - counterThick / 2, (depthM + 0.025) / 2);
-  counter.castShadow = true;
-  counter.receiveShadow = true;
-  localRun.add(counter);
-
-  // Optional recessed under-mount sink bowl
-  if (typeof run.sinkCenterCm === 'number') {
-    const sinkLocalX = run.sinkCenterCm / 100 - centerAlongM;
-    const sinkRim = new THREE.Mesh(
-      registerGeo(new THREE.BoxGeometry(0.56, 0.012, 0.42)),
+    const plinth = new THREE.Mesh(
+      registerGeo(new THREE.BoxGeometry(segLen, plinthH, depthM - 0.08)),
       mats.hardwareMat,
     );
-    sinkRim.position.set(sinkLocalX, baseHM + 0.005, depthM * 0.52);
-    localRun.add(sinkRim);
+    plinth.position.set(segMid, plinthH / 2, (depthM - 0.08) / 2);
+    localRun.add(plinth);
+
+    const segDoors = Math.max(1, Math.round(segLen / 0.58));
+    const doorW = segLen / segDoors;
+    for (let i = 0; i < segDoors; i++) {
+      const dx = segStart + (i + 0.5) * doorW;
+      if (i > 0) {
+        const seam = new THREE.Mesh(seamGeo, mats.hardwareMat);
+        seam.position.set(segStart + i * doorW, plinthH + doorH / 2 + 0.01, depthM - 0.002);
+        localRun.add(seam);
+      }
+      const handle = new THREE.Mesh(handleGeo, mats.hardwareMat);
+      handle.position.set(dx, baseHM - counterThick - 0.06, depthM + 0.012);
+      localRun.add(handle);
+    }
+  }
+
+  // Stone / Quartz Countertop slab (with true mitered cutout & deep recessed undermount sink basin)
+  const counterD = depthM + 0.025;
+  const counterY = baseHM - counterThick / 2;
+
+  if (typeof run.sinkCenterCm === 'number') {
+    const sinkLocalX = run.sinkCenterCm / 100 - centerAlongM;
+    const sinkW = 0.54;
+    const sinkD = 0.40;
+    const sinkCenterZ = depthM * 0.53;
+    const sinkLeft = Math.max(midStart + 0.04, sinkLocalX - sinkW / 2);
+    const sinkRight = Math.min(midEnd - 0.04, sinkLocalX + sinkW / 2);
+    const sinkBackZ = Math.max(0.05, sinkCenterZ - sinkD / 2);
+    const sinkFrontZ = Math.min(counterD - 0.04, sinkCenterZ + sinkD / 2);
+
+    const addCounterPiece = (x0: number, x1: number, z0: number, z1: number) => {
+      const pw = x1 - x0;
+      const pd = z1 - z0;
+      if (pw <= 0.01 || pd <= 0.01) return;
+      const piece = new THREE.Mesh(
+        registerGeo(new THREE.BoxGeometry(pw, counterThick, pd)),
+        mats.countertopMat,
+      );
+      piece.position.set((x0 + x1) / 2, counterY, (z0 + z1) / 2);
+      piece.castShadow = true;
+      piece.receiveShadow = true;
+      localRun.add(piece);
+    };
+
+    // 4 clean countertop pieces framing the sink opening
+    addCounterPiece(midStart - 0.005, sinkLeft, 0, counterD);
+    addCounterPiece(sinkRight, midEnd + 0.005, 0, counterD);
+    addCounterPiece(sinkLeft, sinkRight, 0, sinkBackZ);
+    addCounterPiece(sinkLeft, sinkRight, sinkFrontZ, counterD);
+
+    // True recessed undermount sink basin (16 cm deep brushed dark stainless/granite bowl + chrome drain)
+    const basinW = sinkRight - sinkLeft;
+    const basinD = sinkFrontZ - sinkBackZ;
+    const basinCx = (sinkLeft + sinkRight) / 2;
+    const basinCz = (sinkBackZ + sinkFrontZ) / 2;
+    const basinDepth = 0.16;
+    const wallT = 0.012;
+
+    // Top thin metallic perimeter rim
+    const rimT = 0.014;
+    const rimH = 0.005;
+    const rimTopY = baseHM + rimH / 2;
+    const addRimBar = (rw: number, rd: number, rx: number, rz: number) => {
+      const r = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(rw, rimH, rd)), mats.hardwareMat);
+      r.position.set(rx, rimTopY, rz);
+      localRun.add(r);
+    };
+    addRimBar(basinW + rimT * 2, rimT, basinCx, sinkBackZ - rimT / 2);
+    addRimBar(basinW + rimT * 2, rimT, basinCx, sinkFrontZ + rimT / 2);
+    addRimBar(rimT, basinD, sinkLeft - rimT / 2, basinCz);
+    addRimBar(rimT, basinD, sinkRight + rimT / 2, basinCz);
+
+    // Recessed basin interior walls & floor
+    const floorY = baseHM - basinDepth;
+    const basinFloor = new THREE.Mesh(
+      registerGeo(new THREE.BoxGeometry(basinW, 0.012, basinD)),
+      sinkBasinMat,
+    );
+    basinFloor.position.set(basinCx, floorY, basinCz);
+    basinFloor.receiveShadow = true;
+    localRun.add(basinFloor);
+
+    const wallY = baseHM - basinDepth / 2;
+    const backWall = new THREE.Mesh(
+      registerGeo(new THREE.BoxGeometry(basinW, basinDepth, wallT)),
+      sinkBasinMat,
+    );
+    backWall.position.set(basinCx, wallY, sinkBackZ + wallT / 2);
+    localRun.add(backWall);
+
+    const frontWall = new THREE.Mesh(
+      registerGeo(new THREE.BoxGeometry(basinW, basinDepth, wallT)),
+      sinkBasinMat,
+    );
+    frontWall.position.set(basinCx, wallY, sinkFrontZ - wallT / 2);
+    localRun.add(frontWall);
+
+    const sideWallGeo = registerGeo(new THREE.BoxGeometry(wallT, basinDepth, basinD));
+    for (const sx of [sinkLeft + wallT / 2, sinkRight - wallT / 2]) {
+      const sw = new THREE.Mesh(sideWallGeo, sinkBasinMat);
+      sw.position.set(sx, wallY, basinCz);
+      localRun.add(sw);
+    }
+
+    // Gleaming chrome basket strainer drain disc in basin center
+    const drain = new THREE.Mesh(
+      registerGeo(new THREE.CylinderGeometry(0.044, 0.044, 0.006, 24)),
+      sinkDrainMat,
+    );
+    drain.position.set(basinCx, floorY + 0.008, basinCz);
+    localRun.add(drain);
+  } else {
+    const counter = new THREE.Mesh(
+      registerGeo(new THREE.BoxGeometry(midLen + 0.01, counterThick, counterD)),
+      mats.countertopMat,
+    );
+    counter.position.set(midCenter, counterY, counterD / 2);
+    counter.castShadow = true;
+    counter.receiveShadow = true;
+    localRun.add(counter);
   }
 
   // Backsplash slab
@@ -416,7 +851,7 @@ function buildKitchenRunGroup(
     localRun.add(splash);
   }
 
-  // Floating upper wall cabinets + warm 3000K under-cabinet LED bar
+  // Floating upper wall cabinets with crisp vertical door subdivisions + bottom-edge pulls + 3000K LED bar
   if (run.hasUpperCabinets !== false) {
     const upperBottom = baseHM + 0.6;
     const upperH = Math.max(0.65, tallH - upperBottom);
@@ -429,6 +864,22 @@ function buildKitchenRunGroup(
     upper.castShadow = true;
     upper.receiveShadow = true;
     localRun.add(upper);
+
+    // Subdivide upper cabinets into realistic doors with vertical shadow reveals & pulls
+    const upperDoors = Math.max(2, Math.round(midLen / 0.58));
+    const uDoorW = midLen / upperDoors;
+    const uSeamGeo = registerGeo(new THREE.BoxGeometry(0.007, upperH - 0.012, 0.012));
+    for (let i = 0; i < upperDoors; i++) {
+      const ux = midStart + (i + 0.5) * uDoorW;
+      if (i > 0) {
+        const uSeam = new THREE.Mesh(uSeamGeo, mats.hardwareMat);
+        uSeam.position.set(midStart + i * uDoorW, upperBottom + upperH / 2, upperD - 0.002);
+        localRun.add(uSeam);
+      }
+      const uPull = new THREE.Mesh(handleGeo, mats.hardwareMat);
+      uPull.position.set(ux, upperBottom + 0.055, upperD + 0.011);
+      localRun.add(uPull);
+    }
 
     if (run.hasUnderCabinetLed !== false) {
       const ledBar = new THREE.Mesh(
@@ -646,24 +1097,62 @@ function buildArchitecturalRoomShell(
     }),
   );
 
+  const zelligeBaseHex =
+    shell.kitchenRuns && shell.kitchenRuns.length > 0
+      ? shell.accentWallColorHex
+      : activeAccentHex;
   const zelligeTex =
     shell.backWallFeature === 'zellige_tile'
-      ? registerTex(createZelligeTexture(activeAccentHex, maxAnisotropy))
+      ? registerTex(createZelligeTexture(zelligeBaseHex, maxAnisotropy))
       : null;
+
+  const hasStoneWall =
+    shell.backWallFeature === 'calacatta_slab' ||
+    shell.backWallFeature === 'travertine_slab' ||
+    shell.leftWallFeature === 'calacatta_slab' ||
+    shell.leftWallFeature === 'travertine_slab';
+
+  const stoneWallTextures =
+    !zelligeTex && hasStoneWall
+      ? createFloorCanvasTexture(
+          shell.backWallFeature === 'calacatta_slab' || shell.leftWallFeature === 'calacatta_slab'
+            ? 'calacatta_marble'
+            : 'travertine_stone',
+          shell.accentWallColorHex,
+          maxAnisotropy,
+          2,
+          2,
+        )
+      : null;
+
+  if (stoneWallTextures) {
+    registerTex(stoneWallTextures.map);
+    registerTex(stoneWallTextures.bump);
+  }
 
   const accentWallMat = registerMat(
     new THREE.MeshStandardMaterial({
-      map: zelligeTex,
-      color: zelligeTex ? 0xffffff : new THREE.Color(shell.accentWallColorHex),
-      roughness: zelligeTex ? 0.32 : 0.68,
+      map: zelligeTex ?? stoneWallTextures?.map ?? null,
+      bumpMap: stoneWallTextures?.bump ?? null,
+      bumpScale: stoneWallTextures ? 0.003 : 0,
+      color: zelligeTex || stoneWallTextures ? 0xffffff : new THREE.Color(shell.accentWallColorHex),
+      roughness: zelligeTex ? 0.3 : stoneWallTextures ? 0.34 : 0.68,
       metalness: 0.02,
       wireframe,
     }),
   );
 
+  // Harmonize baseboard & Parisian boiserie molding with deep color-drenched walls
+  const wallColProbe = new THREE.Color(activeWallHex);
+  const wallLuma = wallColProbe.r * 0.299 + wallColProbe.g * 0.587 + wallColProbe.b * 0.114;
+  const trimCol =
+    wallLuma < 0.48
+      ? wallColProbe.clone().lerp(new THREE.Color('#F3EFE7'), 0.24)
+      : new THREE.Color('#F3F0EA');
+
   const baseboardMat = registerMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#F3F0EA'),
+      color: trimCol,
       roughness: 0.42,
       metalness: 0.02,
       wireframe,
@@ -679,19 +1168,33 @@ function buildArchitecturalRoomShell(
     }),
   );
 
+  const cabinetWoodTex = registerTex(
+    createCabinetVeneerTexture(shell.cabinetWoodHex || activeFloorHex, maxAnisotropy),
+  );
   const cabinetWoodMat = registerMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(shell.cabinetWoodHex || activeFloorHex),
-      roughness: 0.48,
+      map: cabinetWoodTex,
+      color: 0xffffff,
+      roughness: 0.46,
       metalness: 0.02,
       wireframe,
     }),
   );
 
+  const counterStone = createCountertopStoneTexture(
+    shell.countertopHex || '#F3F0EA',
+    maxAnisotropy,
+  );
+  registerTex(counterStone.map);
+  registerTex(counterStone.bump);
+
   const countertopMat = registerMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(shell.countertopHex || '#F3F0EA'),
-      roughness: 0.22,
+      map: counterStone.map,
+      bumpMap: counterStone.bump,
+      bumpScale: 0.0022,
+      color: 0xffffff,
+      roughness: 0.2,
       metalness: 0.04,
       wireframe,
     }),
@@ -806,36 +1309,183 @@ function buildArchitecturalRoomShell(
     shellGroup.add(coveLeft);
   }
 
-  // 3. Wall Architectural Features (Wainscoting Molding Frames)
+  // 3. Wall Architectural Features (Haussmann Double-Tier Boiserie, Arched Alcove & Full Fluted Slats)
   const addWainscoting = (wall: 'back' | 'left', spanM: number) => {
-    const panels = Math.max(3, Math.round(spanM / 1.15));
-    const panelW = (spanM - 0.4) / panels - 0.12;
-    const frameH = 1.05;
-    const yMid = 1.62;
-    const trimT = 0.028;
+    const panels = Math.max(3, Math.round(spanM / 1.12));
+    const cellW = (spanM - 0.36) / panels;
+    const panelW = cellW - 0.12;
+    const upperH = 1.12;
+    const upperY = 1.66;
+    const lowerH = 0.54;
+    const lowerY = 0.48;
+    const trimT = 0.026;
+
+    // Continuous architectural chair rail separating upper & lower boiserie tiers
+    const chairRail = new THREE.Mesh(
+      registerGeo(new THREE.BoxGeometry(spanM - 0.04, 0.036, 0.024)),
+      baseboardMat,
+    );
+    if (wall === 'back') {
+      chairRail.position.set(0, 0.92, -halfD + 0.012);
+    } else {
+      chairRail.rotation.y = Math.PI / 2;
+      chairRail.position.set(-halfW + 0.012, 0.92, 0);
+    }
+    shellGroup.add(chairRail);
+
     for (let i = 0; i < panels; i++) {
-      const offset = -spanM / 2 + 0.2 + (i + 0.5) * ((spanM - 0.4) / panels);
-      const grp = new THREE.Group();
-      const top = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(panelW, trimT, 0.016)), baseboardMat);
-      top.position.y = frameH / 2;
-      const bot = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(panelW, trimT, 0.016)), baseboardMat);
-      bot.position.y = -frameH / 2;
-      const lft = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(trimT, frameH, 0.016)), baseboardMat);
-      lft.position.x = -panelW / 2;
-      const rgt = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(trimT, frameH, 0.016)), baseboardMat);
-      rgt.position.x = panelW / 2;
-      grp.add(top, bot, lft, rgt);
-      if (wall === 'back') {
-        grp.position.set(offset, yMid, -halfD + 0.008);
-      } else {
-        grp.rotation.y = Math.PI / 2;
-        grp.position.set(-halfW + 0.008, yMid, offset);
-      }
-      shellGroup.add(grp);
+      const offset = -spanM / 2 + 0.18 + (i + 0.5) * cellW;
+      const makeRectFrame = (fw: number, fh: number, yCenter: number) => {
+        const grp = new THREE.Group();
+        const top = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(fw, trimT, 0.018)), baseboardMat);
+        top.position.y = fh / 2;
+        const bot = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(fw, trimT, 0.018)), baseboardMat);
+        bot.position.y = -fh / 2;
+        const lft = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(trimT, fh, 0.018)), baseboardMat);
+        lft.position.x = -fw / 2;
+        const rgt = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(trimT, fh, 0.018)), baseboardMat);
+        rgt.position.x = fw / 2;
+        grp.add(top, bot, lft, rgt);
+        if (wall === 'back') {
+          grp.position.set(offset, yCenter, -halfD + 0.009);
+        } else {
+          grp.rotation.y = Math.PI / 2;
+          grp.position.set(-halfW + 0.009, yCenter, offset);
+        }
+        return grp;
+      };
+      shellGroup.add(makeRectFrame(panelW, upperH, upperY));
+      shellGroup.add(makeRectFrame(panelW, lowerH, lowerY));
     }
   };
+
+  const addArchedAlcove = (wall: 'back' | 'left', spanM: number) => {
+    // Mediterranean / Organic Modern arched niche with warm recessed interior & floating oak shelves
+    const nicheCount = spanM >= 4.2 ? 2 : 1;
+    const nicheW = Math.min(1.06, spanM * 0.24);
+    const nicheStraightH = 1.62;
+    const archR = nicheW / 2;
+    const totalH = nicheStraightH + archR;
+    const depth = 0.095;
+
+    const innerBackMat = registerMat(
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(shell.accentWallColorHex).lerp(new THREE.Color('#2B221D'), 0.14),
+        roughness: 0.86,
+        metalness: 0.0,
+        wireframe,
+      }),
+    );
+
+    const frameShape = new THREE.Shape();
+    const outerPad = 0.1;
+    const ox = archR + outerPad;
+    frameShape.moveTo(-ox, 0);
+    frameShape.lineTo(ox, 0);
+    frameShape.lineTo(ox, totalH + outerPad);
+    frameShape.lineTo(-ox, totalH + outerPad);
+    frameShape.closePath();
+
+    const holePath = new THREE.Path();
+    holePath.moveTo(-archR, 0.08);
+    holePath.lineTo(-archR, nicheStraightH);
+    holePath.absarc(0, nicheStraightH, archR, Math.PI, 0, true);
+    holePath.lineTo(archR, 0.08);
+    holePath.closePath();
+    frameShape.holes.push(holePath);
+
+    const surroundGeo = registerGeo(
+      new THREE.ExtrudeGeometry(frameShape, {
+        depth,
+        bevelEnabled: true,
+        bevelThickness: 0.008,
+        bevelSize: 0.006,
+        bevelSegments: 2,
+        curveSegments: 20,
+      }),
+    );
+
+    const backShape = new THREE.Shape();
+    backShape.moveTo(-archR, 0.08);
+    backShape.lineTo(-archR, nicheStraightH);
+    backShape.absarc(0, nicheStraightH, archR, Math.PI, 0, true);
+    backShape.lineTo(archR, 0.08);
+    backShape.closePath();
+    const backGeo = registerGeo(new THREE.ShapeGeometry(backShape, 20));
+
+    const offsets =
+      nicheCount === 2 ? [-spanM * 0.31, spanM * 0.31] : [0];
+
+    for (const off of offsets) {
+      const nGrp = new THREE.Group();
+      const surround = new THREE.Mesh(surroundGeo, wallMat);
+      surround.castShadow = true;
+      surround.receiveShadow = true;
+      nGrp.add(surround);
+
+      const innerBack = new THREE.Mesh(backGeo, innerBackMat);
+      innerBack.position.z = 0.012;
+      nGrp.add(innerBack);
+
+      // 3 warm timber floating shelves + recessed warm LED top glow
+      for (const sy of [0.82, 1.24, 1.62]) {
+        const shelf = new THREE.Mesh(
+          registerGeo(new THREE.BoxGeometry(nicheW - 0.02, 0.03, depth - 0.01)),
+          cabinetWoodMat,
+        );
+        shelf.position.set(0, sy, depth * 0.52);
+        shelf.castShadow = true;
+        nGrp.add(shelf);
+      }
+
+      const topLed = new THREE.Mesh(
+        registerGeo(new THREE.BoxGeometry(nicheW * 0.56, 0.016, 0.016)),
+        ledMat,
+      );
+      topLed.position.set(0, totalH - 0.08, depth * 0.65);
+      nGrp.add(topLed);
+
+      if (wall === 'back') {
+        nGrp.position.set(off, 0.09, -halfD + 0.002);
+      } else {
+        nGrp.rotation.y = Math.PI / 2;
+        nGrp.position.set(-halfW + 0.002, 0.09, off);
+      }
+      shellGroup.add(nGrp);
+    }
+  };
+
+  const addFullFlutedWall = (wall: 'back' | 'left', spanM: number) => {
+    const slatCount = Math.min(44, Math.max(20, Math.floor((spanM - 0.2) / 0.09)));
+    const slatH = hM - 0.14;
+    const slatGeo = registerGeo(new THREE.BoxGeometry(0.034, slatH, 0.024));
+    const feltGeo = registerGeo(new THREE.BoxGeometry(spanM - 0.08, slatH, 0.01));
+    const grp = new THREE.Group();
+    const felt = new THREE.Mesh(feltGeo, hardwareMat);
+    felt.position.set(0, 0.09 + slatH / 2, 0.006);
+    grp.add(felt);
+
+    for (let i = 0; i < slatCount; i++) {
+      const sx = -(spanM - 0.18) / 2 + (i / Math.max(1, slatCount - 1)) * (spanM - 0.18);
+      const slat = new THREE.Mesh(slatGeo, cabinetWoodMat);
+      slat.position.set(sx, 0.09 + slatH / 2, 0.022);
+      grp.add(slat);
+    }
+    if (wall === 'back') {
+      grp.position.set(0, 0, -halfD + 0.004);
+    } else {
+      grp.rotation.y = Math.PI / 2;
+      grp.position.set(-halfW + 0.004, 0, 0);
+    }
+    shellGroup.add(grp);
+  };
+
   if (shell.backWallFeature === 'wainscoting_frames') addWainscoting('back', wM);
   if (shell.leftWallFeature === 'wainscoting_frames') addWainscoting('left', dM);
+  if (shell.backWallFeature === 'arched_alcove') addArchedAlcove('back', wM);
+  if (shell.leftWallFeature === 'arched_alcove') addArchedAlcove('left', dM);
+  if (shell.backWallFeature === 'fluted_wood_slats') addFullFlutedWall('back', wM);
+  if (shell.leftWallFeature === 'fluted_wood_slats') addFullFlutedWall('left', dM);
 
   // 4. Built-In Feature Backdrops (Fluted Wood Slats / Travertine TV Wall / Upholstered Hotel Headboard)
   if (shell.builtInBackdrop) {
@@ -910,6 +1560,78 @@ function buildArchitecturalRoomShell(
       const topLed = new THREE.Mesh(registerGeo(new THREE.BoxGeometry(bw - 0.06, 0.018, 0.016)), ledMat);
       topLed.position.set(0, bh + 0.095, 0.02);
       bdGroup.add(topLed);
+    } else if (bd.style === 'wood_arch_headboard') {
+      // Sculpted Pinterest architectural arch headboard with warm backlit halo & fluted flanking trim
+      const archW = Math.min(bw * 0.78, 2.3);
+      const archR = archW / 2;
+      const straightH = Math.max(0.75, bh - archR);
+
+      const archShape = new THREE.Shape();
+      archShape.moveTo(-archR, 0.09);
+      archShape.lineTo(-archR, straightH);
+      archShape.absarc(0, straightH, archR, Math.PI, 0, true);
+      archShape.lineTo(archR, 0.09);
+      archShape.closePath();
+
+      const archGeo = registerGeo(
+        new THREE.ExtrudeGeometry(archShape, {
+          depth: 0.048,
+          bevelEnabled: true,
+          bevelThickness: 0.008,
+          bevelSize: 0.008,
+          bevelSegments: 2,
+          curveSegments: 28,
+        }),
+      );
+      const archMesh = new THREE.Mesh(archGeo, cabinetWoodMat);
+      archMesh.position.z = 0.012;
+      archMesh.castShadow = true;
+      archMesh.receiveShadow = true;
+      bdGroup.add(archMesh);
+
+      // Subtle inner recessed upholstered/plaster arch inset for depth
+      const innerR = archR - 0.11;
+      const innerShape = new THREE.Shape();
+      innerShape.moveTo(-innerR, 0.18);
+      innerShape.lineTo(-innerR, straightH);
+      innerShape.absarc(0, straightH, innerR, Math.PI, 0, true);
+      innerShape.lineTo(innerR, 0.18);
+      innerShape.closePath();
+      const innerMat = registerMat(
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color(activeAccentHex),
+          roughness: 0.85,
+          metalness: 0.0,
+        }),
+      );
+      const innerArch = new THREE.Mesh(
+        registerGeo(new THREE.ExtrudeGeometry(innerShape, { depth: 0.02, bevelEnabled: false, curveSegments: 24 })),
+        innerMat,
+      );
+      innerArch.position.z = 0.056;
+      bdGroup.add(innerArch);
+
+      // Warm LED arch crown halo behind headboard
+      const haloRing = new THREE.Mesh(
+        registerGeo(new THREE.TorusGeometry(archR + 0.02, 0.012, 8, 28, Math.PI)),
+        ledMat,
+      );
+      haloRing.position.set(0, straightH, 0.01);
+      bdGroup.add(haloRing);
+
+      // Flanking vertical fluted accent pilasters
+      const flankOffset = archR + 0.12;
+      const slatGeo = registerGeo(new THREE.BoxGeometry(0.028, Math.min(bh * 0.82, 1.95), 0.026));
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 3; i++) {
+          const sx = side * (flankOffset + i * 0.068);
+          if (Math.abs(sx) <= bw / 2) {
+            const slat = new THREE.Mesh(slatGeo, cabinetWoodMat);
+            slat.position.set(sx, 0.09 + Math.min(bh * 0.82, 1.95) / 2, 0.022);
+            bdGroup.add(slat);
+          }
+        }
+      }
     }
 
     if (bd.wall === 'back') {
@@ -991,7 +1713,7 @@ function buildArchitecturalRoomShell(
   // 6. Kitchen Cabinetry Runs & Waterfall Island
   if (shell.kitchenRuns) {
     for (const run of shell.kitchenRuns) {
-      shellGroup.add(buildKitchenRunGroup(run, shell, mats, registerGeo));
+      shellGroup.add(buildKitchenRunGroup(run, shell, mats, registerGeo, registerMat));
     }
   }
   if (shell.kitchenIsland) {
@@ -1073,8 +1795,11 @@ export async function buildComposedRoomScene(
     }
 
     try {
+      const targetFinishId = placement.finishId ?? subAsset.defaultFinishId;
       const subFinish =
-        subAsset.finishes.find((f) => f.id === subAsset.defaultFinishId) ?? subAsset.finishes[0];
+        subAsset.finishes.find((f) => f.id === targetFinishId) ??
+        subAsset.finishes.find((f) => f.id === subAsset.defaultFinishId) ??
+        subAsset.finishes[0];
       const built = buildArchitecturalAssetMesh(subAsset, subFinish, {
         isSoftwareGl: options.isSoftwareGl,
         maxAnisotropy: options.maxAnisotropy,
@@ -1090,10 +1815,34 @@ export async function buildComposedRoomScene(
       if (scale !== 1) holder.scale.setScalar(scale);
       holder.rotation.y = THREE.MathUtils.degToRad(placement.rotYDeg);
 
-      // Ground bottom strictly onto placement.yCm / 100
+      // Auto-recess built-in hobs so under-counter chassis hides inside the stone slab
+      // and auto-snap ceiling-mounted fixtures so canopies/chimneys touch the ceiling cleanly
+      const BUILTIN_HOB_RECESS_M: Record<string, number> = {
+        tr_downdraft_induction_hob: 0.168,
+        tr_wok_gas_hob_75: 0.044,
+        tr_gas_glass_hob_60: 0.042,
+        tr_induction_hob_60: 0.040,
+      };
+      const CEILING_SNAP_ARCHETYPES = new Set<string>([
+        'tr_tiered_ring_chandelier',
+        'tr_linear_globe_chandelier',
+        'tr_magnetic_track_light',
+        'tr_island_t_hood_90',
+      ]);
+
       holder.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(holder);
-      const yOffset = Number.isFinite(box.min.y) ? placement.yCm / 100 - box.min.y : placement.yCm / 100;
+      let yOffset = Number.isFinite(box.min.y) ? placement.yCm / 100 - box.min.y : placement.yCm / 100;
+      const hobRecess = BUILTIN_HOB_RECESS_M[subAsset.archetype];
+      if (typeof hobRecess === 'number') {
+        yOffset -= hobRecess;
+      } else if (
+        CEILING_SNAP_ARCHETYPES.has(subAsset.archetype) &&
+        placement.yCm >= 120 &&
+        Number.isFinite(box.max.y)
+      ) {
+        yOffset = spec.shell.heightCm / 100 - box.max.y;
+      }
       holder.position.set(placement.xCm / 100, yOffset, placement.zCm / 100);
       furnitureGroup.add(holder);
     } catch {
@@ -1110,8 +1859,11 @@ export async function buildComposedRoomScene(
     if (signal?.aborted) return;
     const { placement, subAsset } = job;
     try {
+      const targetFinishId = placement.finishId ?? subAsset.defaultFinishId;
       const subFinish =
-        subAsset.finishes.find((f) => f.id === subAsset.defaultFinishId) ?? subAsset.finishes[0];
+        subAsset.finishes.find((f) => f.id === targetFinishId) ??
+        subAsset.finishes.find((f) => f.id === subAsset.defaultFinishId) ??
+        subAsset.finishes[0];
       const subPattern =
         subAsset.patterns.find((p) => p.id === subAsset.defaultPatternId) ?? subAsset.patterns[0];
 
@@ -1171,6 +1923,13 @@ export async function buildComposedRoomScene(
 
     mats.wallMat.color.set(wallHex);
     mats.cabinetPrimaryMat.color.set(accentHex);
+    const liveWallCol = new THREE.Color(wallHex);
+    const liveLuma = liveWallCol.r * 0.299 + liveWallCol.g * 0.587 + liveWallCol.b * 0.114;
+    mats.baseboardMat.color.copy(
+      liveLuma < 0.48
+        ? liveWallCol.clone().lerp(new THREE.Color('#F3EFE7'), 0.24)
+        : new THREE.Color('#F3F0EA'),
+    );
     if (!mats.accentWallMat.map) {
       mats.accentWallMat.color.set(accentHex);
     }
