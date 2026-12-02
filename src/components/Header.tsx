@@ -1,7 +1,14 @@
 import React from 'react';
 import { Layers } from 'lucide-react';
 
-export type AppView = 'catalog' | 'studio' | 'discover' | 'api' | 'instructions';
+export type AppView =
+  | 'catalog'
+  | 'gallery'
+  | 'materials'
+  | 'studio'
+  | 'discover'
+  | 'api'
+  | 'instructions';
 
 interface HeaderProps {
   activeView: AppView;
@@ -12,6 +19,8 @@ interface HeaderProps {
 
 const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'catalog', label: 'Katalog' },
+  { id: 'gallery', label: 'Doku Galerisi' },
+  { id: 'materials', label: 'PBR & Işık' },
   { id: 'studio', label: '3D Stüdyo' },
   { id: 'discover', label: 'Havuz' },
   { id: 'api', label: 'AI & API' },

@@ -10,29 +10,40 @@ import type {
 } from './lib/catalogTypes';
 import { Header, type AppView } from './components/Header';
 import { CatalogSection } from './components/CatalogSection';
+import { MaterialGalleryView } from './components/MaterialGalleryView';
+import { PbrMaterialLibraryView } from './components/PbrMaterialLibraryView';
 import { StudioInspectorView } from './components/StudioInspectorView';
 import { TurkishDiscoveryView } from './components/TurkishDiscoveryView';
 import { AiBlenderApiView } from './components/AiBlenderApiView';
 import { MasterInstructionsView } from './components/MasterInstructionsView';
 import { SceneDrawer } from './components/SceneDrawer';
+import { TURKISH_PBR_MATERIALS } from './lib/pbrMaterialLibrary';
+import { TURKISH_ARCH_HDRIS } from './lib/hdriLightingLibrary';
 
 export default function App() {
-  const initialStudioParam =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('studio')
-      : null;
+  const searchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const initialStudioParam = searchParams?.get('studio') ?? null;
+  const initialViewParam = searchParams?.get('view') ?? null;
   const matchedInitialAsset = initialStudioParam
     ? INITIAL_TURKISH_ASSETS.find((a) => a.id === initialStudioParam)
     : undefined;
 
   const [activeView, setActiveView] = useState<AppView>(
-    matchedInitialAsset ? 'studio' : 'catalog',
+    matchedInitialAsset
+      ? 'studio'
+      : initialViewParam === 'gallery'
+        ? 'gallery'
+        : initialViewParam === 'materials' || initialViewParam === 'hdri'
+          ? 'materials'
+          : 'catalog',
   );
   const [assets, setAssets] = useState<ArchitecturalAsset[]>(INITIAL_TURKISH_ASSETS);
   const [selection, setSelection] = useState<SceneSelectionItem[]>([]);
   const [activeStudioAssetId, setActiveStudioAssetId] = useState<string>(
     matchedInitialAsset ? matchedInitialAsset.id : INITIAL_TURKISH_ASSETS[0].id,
   );
+  const [activePbrMaterialId, setActivePbrMaterialId] = useState<string | undefined>(undefined);
   const [studioInitialFinishId, setStudioInitialFinishId] = useState<string | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [discoveryPrefill, setDiscoveryPrefill] = useState('');
@@ -276,6 +287,25 @@ export default function App() {
           />
         )}
 
+        {activeView === 'gallery' && (
+          <MaterialGalleryView
+            onToast={showToast}
+            onOpenInShaderStudio={(material) => {
+              setActivePbrMaterialId(material.id);
+              setActiveView('materials');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        )}
+
+        {activeView === 'materials' && (
+          <PbrMaterialLibraryView
+            onToast={showToast}
+            initialTab={initialViewParam === 'hdri' ? 'hdri' : 'pbr'}
+            initialMaterialId={activePbrMaterialId}
+          />
+        )}
+
         {activeView === 'studio' && (
           <StudioInspectorView
             assets={assets}
@@ -323,11 +353,18 @@ export default function App() {
       <footer className="mt-8 border-t border-[#E5E7EB] bg-white">
         <div className="max-w-[1680px] mx-auto px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#71717A]">
           <span className="font-mono tabular-nums">
-            MimarKatalog · {assets.length} 3D Varlık · 1:1 Metrik Blender
+            MimarKatalog · {assets.length} 3D Varlık · {TURKISH_PBR_MATERIALS.length} PBR Shader ·{' '}
+            {TURKISH_ARCH_HDRIS.length} HDRI · 1:1 Metrik Blender
           </span>
           <div className="flex items-center gap-4">
             <a href="/api/v1/catalog" target="_blank" rel="noopener noreferrer" className="hover:text-[#09090B]">
               Catalog JSON
+            </a>
+            <a href="/api/v1/materials" target="_blank" rel="noopener noreferrer" className="hover:text-[#09090B]">
+              PBR Materials JSON
+            </a>
+            <a href="/api/v1/hdris" target="_blank" rel="noopener noreferrer" className="hover:text-[#09090B]">
+              HDRI JSON
             </a>
             <a href="/llms.txt" target="_blank" rel="noopener noreferrer" className="hover:text-[#09090B]">
               llms.txt

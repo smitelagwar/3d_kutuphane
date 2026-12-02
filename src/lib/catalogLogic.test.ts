@@ -460,15 +460,15 @@ test('all 16 salon, runner, and bathroom rugs ship with curated 3-tone designer 
   assert.match(triTonePy, /Anadolu Terracotta & Ekru/);
 });
 
-test('Phase 1 (414/945 assets: Banyo, Salon, Oda Tasarımları) ship with curated multi-part retail color combinations & zero flat monochrome finishes', async () => {
+test('Phase 1 (432/1006 assets: Banyo, Salon, Oda Tasarımları) ship with curated multi-part retail color combinations & zero flat monochrome finishes', async () => {
   const { isRugAsset } = await import('./catalogData');
   const { isPhase1RetailAsset } = await import('./retailColorCombos');
 
   const phase1Assets = INITIAL_TURKISH_ASSETS.filter((a) => isPhase1RetailAsset(a));
   const phase2Assets = INITIAL_TURKISH_ASSETS.filter((a) => !isPhase1RetailAsset(a));
 
-  assert.equal(phase1Assets.length, 414, `Expected 414 Phase 1 assets, got ${phase1Assets.length}`);
-  assert.equal(phase2Assets.length, 531, `Expected 531 Phase 2 assets, got ${phase2Assets.length}`);
+  assert.equal(phase1Assets.length, 432, `Expected 432 Phase 1 assets, got ${phase1Assets.length}`);
+  assert.equal(phase2Assets.length, 574, `Expected 574 Phase 2 assets, got ${phase2Assets.length}`);
 
   for (const asset of phase1Assets) {
     if (isRugAsset(asset)) {
@@ -533,12 +533,12 @@ test('Phase 1 (414/945 assets: Banyo, Salon, Oda Tasarımları) ship with curate
   assert.match(sofaPy, /is_secondary_part/);
 });
 
-test('Phase 2 (531/896) & Full Catalog (896/896 = 100%) ship with curated multi-part retail combinations & zero flat monochrome finishes', async () => {
+test('Phase 2 (574/1006) & Full Catalog (1006/1006 = 100%) ship with curated multi-part retail combinations & zero flat monochrome finishes', async () => {
   const { isRugAsset } = await import('./catalogData');
   const { isPhase2RetailAsset } = await import('./retailColorCombos');
 
   const phase2Assets = INITIAL_TURKISH_ASSETS.filter((a) => isPhase2RetailAsset(a));
-  assert.equal(phase2Assets.length, 531, `Expected 531 Phase 2 assets, got ${phase2Assets.length}`);
+  assert.equal(phase2Assets.length, 574, `Expected 574 Phase 2 assets, got ${phase2Assets.length}`);
 
   // Verify 100% of ALL 795 assets (Phase 1 + Phase 2) have multi-part retail or tri-tone-rug combinations
   for (const asset of INITIAL_TURKISH_ASSETS) {
@@ -921,10 +921,15 @@ test('all 107 authentic Turkish branded architectural, wardrobe, bookcase, study
   assert.equal(kidsToyHits.length, 32, `Expected 32 assets in Çocuk & Oyun, got ${kidsToyHits.length}`);
 });
 
-test('all 945 catalog assets pass strict Turkish retail market authenticity audit (23 non-Turkish foreign items pruned, zero foreign names, zero US imperial sizes, 945/945 TR brands)', async () => {
+test('all 1006 catalog assets pass strict Turkish retail market authenticity audit (23 non-Turkish foreign items pruned, zero foreign names, zero US imperial sizes, 1006/1006 TR brands)', async () => {
   const { NON_TURKISH_PRUNED_IDS } = await import('./turkishMarketRegistry');
   assert.equal(NON_TURKISH_PRUNED_IDS.size, 23);
-  assert.equal(INITIAL_TURKISH_ASSETS.length, 945);
+  assert.equal(INITIAL_TURKISH_ASSETS.length, 1006);
+
+  const exteriorCount = INITIAL_TURKISH_ASSETS.filter((a) => a.category === 'Dış Cephe').length;
+  const decorCount = INITIAL_TURKISH_ASSETS.filter((a) => a.category === 'Dekor & Bitki').length;
+  assert.ok(exteriorCount >= 30, `Expected >= 30 Dış Cephe assets, got ${exteriorCount}`);
+  assert.ok(decorCount >= 38, `Expected >= 38 Dekor & Bitki assets, got ${decorCount}`);
 
   for (const prunedId of NON_TURKISH_PRUNED_IDS) {
     assert.ok(

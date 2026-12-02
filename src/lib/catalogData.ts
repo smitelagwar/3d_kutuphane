@@ -25,6 +25,7 @@ import {
   NON_TURKISH_PRUNED_IDS,
 } from './turkishMarketRegistry';
 import { applyRoomRenderMedia } from './roomRenderManifest';
+import { TURKISH_VILLA_EXPANSION_DEFS } from './turkishVillaExpansionAssets';
 
 export const HERO_VILLA_IMAGE_URL = '/src/assets/images/hero_turkish_villa_salon_1795519593820.jpg';
 
@@ -2465,6 +2466,9 @@ const BASE_TURKISH_ASSETS: ArchitecturalAsset[] = [
 
   // 79 Verified Ready-Made External 3D Models (Wardrobes, Bookcases, Desks, Laptops, Stationery, Textbooks & Kids/Baby Toys)
   ...READY_MADE_HOME_STUDY_TOYS_ASSETS,
+
+  // 45 Live-Verified Poly Haven CC0 Villa Landscape, Trees, Indoor Greenery, Art Frames, Lighting & Solid Wood Tables
+  ...TURKISH_VILLA_EXPANSION_DEFS.map(buildPolyHavenAsset),
 ];
 
 export const PROCEDURAL_RUG_DESIGNER_FINISHES: MaterialFinish[] = [

@@ -10,8 +10,8 @@ import {
 import { classifyAssetGroup } from './taxonomy';
 import { generateBlenderPythonScript } from './catalogLogic';
 
-test('all 49 curated Pinterest composed room sets exist, reference only valid catalog assets, stay in bounds, and have zero furniture collisions', () => {
-  assert.equal(COMPOSED_ROOM_ASSETS.length, 49, 'Expected 49 curated composed rooms');
+test('all 65 curated Pinterest & Architectural Digest composed room sets exist, reference only valid catalog assets, stay in bounds, and have zero furniture collisions', () => {
+  assert.equal(COMPOSED_ROOM_ASSETS.length, 65, 'Expected 65 curated composed rooms');
 
   const catalogById = new Map(INITIAL_TURKISH_ASSETS.map((a) => [a.id, a]));
   const allErrors: string[] = [];
@@ -37,18 +37,18 @@ test('all 49 curated Pinterest composed room sets exist, reference only valid ca
   assert.deepEqual(allErrors, [], `Composed room layout validation failed:\n${allErrors.join('\n')}`);
 });
 
-test('composed room taxonomy covers Mutfak (12), Salon (12), Yatak (12), Banyo (7), and Özel Alan (6)', () => {
+test('composed room taxonomy covers Mutfak (16), Salon (16), Yatak (15), Banyo (9), and Özel Alan (9)', () => {
   const counts = new Map<string, number>();
   for (const room of COMPOSED_ROOM_ASSETS) {
     const grp = classifyAssetGroup(room);
     counts.set(grp.id, (counts.get(grp.id) ?? 0) + 1);
   }
 
-  assert.equal(counts.get('oda-mutfak'), 12);
-  assert.equal(counts.get('oda-salon'), 12);
-  assert.equal(counts.get('oda-yatak'), 12);
-  assert.equal(counts.get('oda-banyo'), 7);
-  assert.equal(counts.get('oda-ozel'), 6);
+  assert.equal(counts.get('oda-mutfak'), 16);
+  assert.equal(counts.get('oda-salon'), 16);
+  assert.equal(counts.get('oda-yatak'), 15);
+  assert.equal(counts.get('oda-banyo'), 9);
+  assert.equal(counts.get('oda-ozel'), 9);
 });
 
 test('buildComposedRoomBom groups repeated chairs/stools cleanly and Blender script includes all placed sub-assets', () => {
@@ -57,7 +57,7 @@ test('buildComposedRoomBom groups repeated chairs/stools cleanly and Blender scr
   assert.ok(kitchen && kitchen.composedRoom);
 
   const bom = buildComposedRoomBom(kitchen.composedRoom, catalogById);
-  const stoolEntry = bom.find((b) => b.assetId === 'abo-b07hsfj2pf');
+  const stoolEntry = bom.find((b) => b.assetId === 'abo-b075yp3c53');
   assert.ok(stoolEntry, 'Kitchen island BOM must include bar stools');
   assert.equal(stoolEntry.quantity, 3, '3 island bar stools should group to quantity 3');
 
@@ -72,7 +72,7 @@ test('buildComposedRoomBom groups repeated chairs/stools cleanly and Blender scr
   );
   assert.ok(script.includes('Kompoze Oda Tasarımı Oluşturucu'));
   assert.ok(script.includes('Kitchen_Island'));
-  assert.ok(script.includes('abo-b07hsfj2pf'));
+  assert.ok(script.includes('abo-b075yp3c53'));
   assert.ok(script.includes('tr-bosch-serie8-ankastre-firin'));
 
   const directScript = buildComposedRoomBlenderScript(

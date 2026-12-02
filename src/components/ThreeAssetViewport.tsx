@@ -252,9 +252,9 @@ export const ThreeAssetViewport: React.FC<ThreeAssetViewportProps> = ({
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isRoomCaptureMode ? 0.98 : isCutoutMode ? 1.18 : 1.12;
+    renderer.toneMappingExposure = isRoomCaptureMode ? 1.04 : isCutoutMode ? 1.18 : 1.12;
     renderer.shadowMap.enabled = !isSoftwareGl || isRoomCaptureMode;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     if (isCutoutMode) {
       renderer.setClearColor(0x000000, 0);
     }
@@ -292,36 +292,38 @@ export const ThreeAssetViewport: React.FC<ThreeAssetViewportProps> = ({
 
     // 3-point warm/cool architectural studio lighting rig
     const hemiLight = new THREE.HemisphereLight(
-      0xfffcf7,
-      isStudioCapture ? 0xcfc6b8 : 0x3b3630,
-      isRoomCaptureMode ? 0.68 : isCutoutMode ? 0.95 : 0.62,
+      0xfffdf8,
+      isStudioCapture ? 0xd4cab9 : 0x3b3630,
+      isRoomCaptureMode ? 0.72 : isCutoutMode ? 0.95 : 0.66,
     );
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff0d8, isRoomCaptureMode ? 1.32 : 1.6);
-    keyLight.position.set(4.8, 6.4, 4.6);
+    const keyLight = new THREE.DirectionalLight(0xfff1dc, isRoomCaptureMode ? 1.42 : 1.62);
+    keyLight.position.set(4.8, 6.2, 4.4);
     keyLight.castShadow = !isSoftwareGl || isRoomCaptureMode;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    const shadowRes = isRoomCaptureMode ? 2048 : 1024;
+    keyLight.shadow.mapSize.set(shadowRes, shadowRes);
     keyLight.shadow.camera.near = 0.2;
     keyLight.shadow.camera.far = 22;
-    keyLight.shadow.camera.left = -4.5;
-    keyLight.shadow.camera.right = 4.5;
-    keyLight.shadow.camera.top = 4.5;
-    keyLight.shadow.camera.bottom = -4.5;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.camera.left = -4.2;
+    keyLight.shadow.camera.right = 4.2;
+    keyLight.shadow.camera.top = 4.2;
+    keyLight.shadow.camera.bottom = -4.2;
+    keyLight.shadow.bias = -0.0003;
+    keyLight.shadow.normalBias = 0.022;
+    keyLight.shadow.radius = 3.2;
     scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(
-      isRoomCaptureMode ? 0xffe4c4 : 0xa3c9ff,
-      isRoomCaptureMode ? 0.52 : 0.85,
+      isRoomCaptureMode ? 0xffe4c2 : 0xa3c9ff,
+      isRoomCaptureMode ? 0.58 : 0.85,
     );
     rimLight.position.set(-4.6, 3.8, -4.4);
     scene.add(rimLight);
 
     if (isRoomCaptureMode) {
-      const interiorBounce = new THREE.PointLight(0xfff0d6, 0.85, 11, 1.5);
-      interiorBounce.position.set(0.5, 2.25, 0.7);
+      const interiorBounce = new THREE.PointLight(0xffeed4, 0.76, 12, 1.5);
+      interiorBounce.position.set(0.6, 2.35, 0.8);
       scene.add(interiorBounce);
     }
 
@@ -420,10 +422,10 @@ export const ThreeAssetViewport: React.FC<ThreeAssetViewportProps> = ({
       const isTallThinWall = !isComposedRoom && size.y > size.z * 1.35 && size.x < 1.65;
       const baseDist = isComposedRoom
         ? isRoomCaptureMode
-          ? maxDim * 1.24
+          ? maxDim * 1.18
           : isCutoutMode
             ? maxDim * 1.38
-            : maxDim * 1.46
+            : maxDim * 1.38
         : isFlatWide
           ? maxDim * 1.82
           : isTallThinWall
@@ -444,15 +446,15 @@ export const ThreeAssetViewport: React.FC<ThreeAssetViewportProps> = ({
         if (isRoomCaptureMode) {
           // Architectural interior cutaway hero angle looking diagonally into the back & left feature walls
           camera.position.set(
-            center.x + dist * 0.66,
-            center.y + dist * 0.26,
+            center.x + dist * 0.64,
+            center.y + dist * 0.25,
             center.z + dist * 0.74,
           );
         } else {
           camera.position.set(
-            center.x + dist * 0.74,
-            center.y + dist * 0.44,
-            center.z + dist * 0.82,
+            center.x + dist * 0.70,
+            center.y + dist * 0.34,
+            center.z + dist * 0.80,
           );
         }
       } else if (isFlatWide) {

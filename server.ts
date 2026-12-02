@@ -32,6 +32,33 @@ import type {
   PolyHavenSearchItem,
   SceneSelectionItem,
 } from './src/lib/catalogTypes.ts';
+import {
+  DEFAULT_PBR_TUNING,
+  PBR_CATEGORIES,
+  PRESET_TURKISH_PALETTES,
+  TURKISH_BRAND_QUARRY_GROUPS,
+  TURKISH_PBR_MATERIALS,
+  filterPbrMaterials,
+  generateBlenderPbrShaderScript,
+  resolvePolyHavenMapUrls,
+  type PbrMaterialCategory,
+  type PbrResolution,
+  type PbrSourceKind,
+} from './src/lib/pbrMaterialLibrary.ts';
+import {
+  DEFAULT_HDRI_RIG_CONFIG,
+  HDRI_CATEGORIES,
+  TURKISH_ARCH_HDRIS,
+  filterHdriAssets,
+  generateBlenderHdriLightingScript,
+  resolvePolyHavenHdriUrls,
+  type CameraAspectPreset,
+  type CameraLensMm,
+  type HdriFileFormat,
+  type HdriLightingCategory,
+  type HdriResolution,
+  type VideoMotionMode,
+} from './src/lib/hdriLightingLibrary.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -821,6 +848,10 @@ async function createApp() {
         assetBlenderScript: `${baseUrl}/api/v1/catalog/{id}/blender-script`,
         polyhavenSearch: `${baseUrl}/api/v1/polyhaven/search?q=sofa`,
         polyhavenGltf: `${baseUrl}/api/v1/polyhaven/{id}/model.gltf`,
+        materials: `${baseUrl}/api/v1/materials`,
+        materialBlenderScript: `${baseUrl}/api/v1/materials/{id}/blender-script`,
+        hdris: `${baseUrl}/api/v1/hdris`,
+        hdriBlenderScript: `${baseUrl}/api/v1/hdris/{id}/blender-script`,
         selection: `${baseUrl}/api/v1/selection`,
         selectionBlenderScript: `${baseUrl}/api/v1/selection/blender-script`,
         discoverTurkishWeb: `${baseUrl}/api/v1/discover`,
@@ -1278,6 +1309,153 @@ ${JSON.stringify(catalogDigest)}`,
       const message = err instanceof Error ? err.message : 'AI sahne seçimi sırasında hata oluştu.';
       res.status(500).json({ error: message });
     }
+  });
+
+  // Turkish Architecture PBR Material & Shader Library API (Blender 4.x Cycles/EEVEE & MCP)
+  app.get('/api/v1/materials', (req: Request, res: Response) => {
+    const query = typeof req.query.q === 'string' ? req.query.q : '';
+    const categoryParam = typeof req.query.category === 'string' ? req.query.category : 'Tümü';
+    const sourceParam = typeof req.query.source === 'string' ? req.query.source : 'all';
+    const brandParam = typeof req.query.brand === 'string' ? req.query.brand : 'all';
+
+    const validCategory: PbrMaterialCategory | 'Tümü' =
+      categoryParam === 'Tümü' || (PBR_CATEGORIES as readonly string[]).includes(categoryParam)
+        ? (categoryParam as PbrMaterialCategory | 'Tümü')
+        : 'Tümü';
+    const validSource: PbrSourceKind | 'all' =
+      sourceParam === 'polyhaven-cc0' || sourceParam === 'procedural-cycles'
+        ? sourceParam
+        : 'all';
+
+    const items = filterPbrMaterials(TURKISH_PBR_MATERIALS, {
+      query,
+      category: validCategory,
+      source: validSource,
+      brandGroupId: brandParam,
+    }).map((mat) => ({
+      ...mat,
+      maps: mat.polyHaven ? resolvePolyHavenMapUrls(mat.polyHaven, '2k') : null,
+      blenderScriptUrl: `/api/v1/materials/${mat.id}/blender-script`,
+    }));
+
+    res.json({
+      total: TURKISH_PBR_MATERIALS.length,
+      count: items.length,
+      categories: PBR_CATEGORIES,
+      brandGroups: TURKISH_BRAND_QUARRY_GROUPS,
+      palettes: PRESET_TURKISH_PALETTES,
+      items,
+    });
+  });
+
+  app.get('/api/v1/materials/:id/blender-script', (req: Request, res: Response) => {
+    const material = TURKISH_PBR_MATERIALS.find((m) => m.id === req.params.id);
+    if (!material) {
+      res.status(404).json({ error: `PBR malzeme bulunamadı: ${req.params.id}` });
+      return;
+    }
+
+    const resParam = typeof req.query.res === 'string' ? req.query.res.toLowerCase() : '2k';
+    const resolution: PbrResolution =
+      resParam === '1k' || resParam === '2k' || resParam === '4k' ? resParam : '2k';
+
+    const uvScaleRaw = Number(req.query.uvScale);
+    const roughnessRaw = Number(req.query.roughness);
+    const normalRaw = Number(req.query.normal);
+    const markAsAsset = req.query.assetMark !== 'false';
+
+    const script = generateBlenderPbrShaderScript(material, {
+      ...DEFAULT_PBR_TUNING,
+      resolution,
+      markAsAsset,
+      uvScale: Number.isFinite(uvScaleRaw)
+        ? Math.min(4, Math.max(0.25, uvScaleRaw))
+        : DEFAULT_PBR_TUNING.uvScale,
+      roughnessMultiplier: Number.isFinite(roughnessRaw)
+        ? Math.min(1.8, Math.max(0.3, roughnessRaw))
+        : DEFAULT_PBR_TUNING.roughnessMultiplier,
+      normalStrength: Number.isFinite(normalRaw)
+        ? Math.min(2.0, Math.max(0, normalRaw))
+        : DEFAULT_PBR_TUNING.normalStrength,
+    });
+
+    res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="mimarkatalog_${material.id}_${resolution}.py"`);
+    res.send(script);
+  });
+
+  // Turkish Architecture HDRI Sky, Lighting & Camera/Video Studio API (Blender 4.x Cycles/AgX)
+  app.get('/api/v1/hdris', (req: Request, res: Response) => {
+    const query = typeof req.query.q === 'string' ? req.query.q : '';
+    const categoryParam = typeof req.query.category === 'string' ? req.query.category : 'Tümü';
+    const validCategory: HdriLightingCategory | 'Tümü' =
+      categoryParam === 'Tümü' || (HDRI_CATEGORIES as readonly string[]).includes(categoryParam)
+        ? (categoryParam as HdriLightingCategory | 'Tümü')
+        : 'Tümü';
+
+    const items = filterHdriAssets(TURKISH_ARCH_HDRIS, query, validCategory).map((hdri) => ({
+      ...hdri,
+      urls: resolvePolyHavenHdriUrls(hdri.polyHavenId, '4k', 'exr'),
+      blenderScriptUrl: `/api/v1/hdris/${hdri.id}/blender-script`,
+    }));
+
+    res.json({
+      total: TURKISH_ARCH_HDRIS.length,
+      count: items.length,
+      categories: HDRI_CATEGORIES,
+      items,
+    });
+  });
+
+  app.get('/api/v1/hdris/:id/blender-script', (req: Request, res: Response) => {
+    const hdri = TURKISH_ARCH_HDRIS.find(
+      (h) => h.id === req.params.id || h.polyHavenId === req.params.id,
+    );
+    if (!hdri) {
+      res.status(404).json({ error: `HDRI atmosferi bulunamadı: ${req.params.id}` });
+      return;
+    }
+
+    const resParam = typeof req.query.res === 'string' ? req.query.res.toLowerCase() : '4k';
+    const resolution: HdriResolution =
+      resParam === '2k' || resParam === '4k' || resParam === '8k' ? resParam : '4k';
+
+    const fmtParam = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'exr';
+    const format: HdriFileFormat = fmtParam === 'hdr' ? 'hdr' : 'exr';
+
+    const rotRaw = Number(req.query.rot);
+    const strRaw = Number(req.query.strength);
+    const lensRaw = Number(req.query.lens);
+    const aspectParam = typeof req.query.aspect === 'string' ? req.query.aspect : '16:9';
+    const motionParam = typeof req.query.motion === 'string' ? req.query.motion : 'still';
+    const useNishita = req.query.nishita === 'true';
+
+    const lensMm: CameraLensMm = lensRaw === 35 || lensRaw === 50 ? lensRaw : 24;
+    const aspectPreset: CameraAspectPreset =
+      aspectParam === '4:5' || aspectParam === '9:16' || aspectParam === '4:3'
+        ? aspectParam
+        : '16:9';
+    const videoMotion: VideoMotionMode =
+      motionParam === 'slow_dolly' || motionParam === 'villa_orbit' ? motionParam : 'still';
+
+    const script = generateBlenderHdriLightingScript(hdri, {
+      ...DEFAULT_HDRI_RIG_CONFIG,
+      resolution,
+      format,
+      rotationDeg: Number.isFinite(rotRaw) ? ((rotRaw % 360) + 360) % 360 : hdri.recommendedRotationDeg,
+      strength: Number.isFinite(strRaw) ? Math.min(3.0, Math.max(0.2, strRaw)) : hdri.recommendedStrength,
+      useNishitaPhysicalSky: useNishita,
+      lensMm,
+      aspectPreset,
+      videoMotion,
+    });
+
+    res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="mimarkatalog_isik_${hdri.polyHavenId}_${resolution}.py"`,
+    );
+    res.send(script);
   });
 
   // Serve generated studio thumbnails & local static assets immediately in both dev and production

@@ -301,13 +301,17 @@ export type RoomFloorMaterialKind =
   | 'travertine_stone'
   | 'warm_microcement'
   | 'terrazzo_light'
-  | 'light_oak_plank';
+  | 'light_oak_plank'
+  | 'marble_checkerboard'
+  | 'terracotta_cotto';
 
 export type RoomWallFeatureKind =
   | 'none'
   | 'fluted_wood_slats'
   | 'wainscoting_frames'
   | 'calacatta_slab'
+  | 'calacatta_viola_slab'
+  | 'verde_alpi_slab'
   | 'travertine_slab'
   | 'zellige_tile'
   | 'arched_alcove'
@@ -342,6 +346,10 @@ export interface KitchenCabinetRunSpec {
   sinkCenterCm?: number;
   /** Optional 60 cm base bay cutout center offset for flush under-counter dishwasher (cm) */
   dishwasherCenterCm?: number;
+  /** Optional additional 60 cm under-counter cutout centers (e.g., under-counter ovens) */
+  underCounterCutoutsCm?: number[];
+  /** Optional 65 cm upper-cabinet cutout center for wall-mounted pyramid/angled range hood (cm) */
+  hoodCutoutCenterCm?: number;
   /** Optional hollow framed appliance niches inside tall cabinet columns (ovens, microwaves, espresso, fridge) */
   applianceCutouts?: KitchenApplianceCutoutSpec[];
 }
@@ -385,16 +393,23 @@ export interface ComposedRoomShellSpec {
   windowCenterCm?: number;
   windowWidthCm?: number;
   ceilingCoveLed?: boolean;
+  /** Exposed Mediterranean / villa oak timber ceiling rafters across cutaway top */
+  ceilingBeams?: boolean;
   kitchenRuns?: KitchenCabinetRunSpec[];
   kitchenIsland?: KitchenIslandSpec;
   artFrames?: RoomArtFrameSpec[];
-  /** Optional built-in architectural headboard or TV media niche panel on back/left wall */
+  /** Optional built-in architectural headboard, TV media niche, or monolith fireplace */
   builtInBackdrop?: {
     wall: 'back' | 'left';
     centerCm: number;
     widthCm: number;
     heightCm: number;
-    style: 'fluted_slat_wall' | 'travertine_tv_wall' | 'upholstered_headboard' | 'wood_arch_headboard';
+    style:
+      | 'fluted_slat_wall'
+      | 'travertine_tv_wall'
+      | 'upholstered_headboard'
+      | 'wood_arch_headboard'
+      | 'marble_monolith_fireplace';
   };
 }
 

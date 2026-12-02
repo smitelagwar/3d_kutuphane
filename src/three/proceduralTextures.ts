@@ -362,14 +362,21 @@ export function createAnatoliaRugTexture(
       }
     }
   } else {
-    // DEFAULT: 'geometric_relief' — 3x4 carved geometric square + quarter-circle relief blocks
-    // matching the studio reference Anatolia rug photo!
+    // DEFAULT: 'geometric_relief' — Architectural tone-on-tone carved wool & bouclé rug
+    // Soft muted tonal blocks + delicate recessed pile shadow channels (zero harsh cartoon outlines)
+    const softPrimary = primary.clone().lerp(new THREE.Color('#EAE3D6'), 0.22);
+    const softSecondary = secondary.clone().lerp(softPrimary, 0.46);
+    const softLoop = softPrimary.clone().lerp(new THREE.Color('#F7F4EE'), 0.34);
+    const subtleGroove = softSecondary.clone().multiplyScalar(0.84);
+
+    // Paint continuous subtle hand-loomed wool foundation across entire rug
+    paintFlatWeave(margin, margin, innerW, innerH, `#${softPrimary.getHexString()}`);
+
     const cols = 3;
     const rows = 4;
     const cw = innerW / cols;
     const ch = innerH / rows;
 
-    // Specific layout matching authentic Turkish modern geometric relief rugs
     const cellStyles: Array<'flat_light' | 'boucle_warm' | 'arc_tl' | 'arc_br' | 'arc_tr' | 'arc_bl'> = [
       'flat_light', 'arc_br', 'boucle_warm',
       'arc_tr', 'flat_light', 'arc_bl',
@@ -381,18 +388,17 @@ export function createAnatoliaRugTexture(
       for (let c = 0; c < cols; c++) {
         const x = margin + c * cw;
         const y = margin + r * ch;
-        const pad = 7;
+        const pad = 8;
         const style = cellStyles[r * cols + c];
 
         if (style === 'flat_light') {
-          paintFlatWeave(x + pad, y + pad, cw - pad * 2, ch - pad * 2, `#${primary.getHexString()}`);
+          paintFlatWeave(x + pad, y + pad, cw - pad * 2, ch - pad * 2, `#${softPrimary.getHexString()}`);
         } else if (style === 'boucle_warm') {
-          paintBouclePile(x + pad, y + pad, cw - pad * 2, ch - pad * 2, `#${secondary.getHexString()}`, 215);
+          paintBouclePile(x + pad, y + pad, cw - pad * 2, ch - pad * 2, `#${softSecondary.getHexString()}`, 210);
         } else {
-          // Base contrast flat weave + raised quarter-circle bouclé relief arc
-          paintFlatWeave(x + pad, y + pad, cw - pad * 2, ch - pad * 2, `#${secondary.getHexString()}`);
+          paintFlatWeave(x + pad, y + pad, cw - pad * 2, ch - pad * 2, `#${softSecondary.getHexString()}`);
 
-          const radius = Math.min(cw, ch) * 0.86;
+          const radius = Math.min(cw, ch) * 0.84;
           let ax = x + pad;
           let ay = y + pad;
           let startA = 0;
@@ -426,21 +432,21 @@ export function createAnatoliaRugTexture(
           ctxC.clip();
           traceArc(ctxB);
           ctxB.clip();
-          paintBouclePile(x + pad, y + pad, cw - pad * 2, ch - pad * 2, `#${brightLoop.getHexString()}`, 235);
+          paintBouclePile(x + pad, y + pad, cw - pad * 2, ch - pad * 2, `#${softLoop.getHexString()}`, 230);
           ctxC.restore();
           ctxB.restore();
 
-          // Carved shadow channel along the arc edge
+          // Delicate carved wool pile shadow groove along the arc edge
           ctxC.beginPath();
           ctxC.arc(ax, ay, radius, startA, endA);
-          ctxC.strokeStyle = `#${darkGroove.getHexString()}`;
-          ctxC.lineWidth = 6;
+          ctxC.strokeStyle = `rgba(${Math.round(subtleGroove.r * 255)}, ${Math.round(subtleGroove.g * 255)}, ${Math.round(subtleGroove.b * 255)}, 0.42)`;
+          ctxC.lineWidth = 3;
           ctxC.stroke();
 
           ctxB.beginPath();
           ctxB.arc(ax, ay, radius, startA, endA);
-          ctxB.strokeStyle = '#202020';
-          ctxB.lineWidth = 8;
+          ctxB.strokeStyle = '#383838';
+          ctxB.lineWidth = 5;
           ctxB.stroke();
         }
 

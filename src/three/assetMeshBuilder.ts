@@ -234,6 +234,7 @@ export function buildArchitecturalAssetMesh(
     maxAnisotropy: number;
     wireframe?: boolean;
     pattern?: PatternVariant;
+    inRoomContext?: boolean;
   },
 ): BuiltAssetModel {
   if (isLaundryCabinetArchetype(asset.archetype)) {
@@ -333,12 +334,14 @@ export function buildArchitecturalAssetMesh(
     const bodyBottomY = Math.max(0.09, mountY - h); // +10 cm clean floating floor clearance
     const wallFaceZ = -d / 2;
 
-    // 1. Compact architectural porcelain wall slab (2x2 large-format tiles) so toilet commands the viewport
-    const wallSlab = enableShadows(
-      new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.02, 1.28, 0.075)), matWallTile),
-    );
-    wallSlab.position.set(0, 0.64, wallFaceZ - 0.0375);
-    group.add(wallSlab);
+    // 1. Compact architectural porcelain wall slab (only for standalone single-asset viewer; omitted inside composed rooms)
+    if (!options.inRoomContext) {
+      const wallSlab = enableShadows(
+        new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.02, 1.28, 0.075)), matWallTile),
+      );
+      wallSlab.position.set(0, 0.64, wallFaceZ - 0.0375);
+      group.add(wallSlab);
+    }
 
     // 2. Single continuous lofted D-shaped rimless ceramic toilet shell (flush against wall, floating above floor)
     const ceramicBodyGeo = trackGeo(createRimlessDToiletBodyGeometry(w, d, h));
@@ -390,33 +393,35 @@ export function buildArchitecturalAssetMesh(
       group.add(hingeCap);
     }
 
-    // 8. Recessed Geberit Sigma Dual-Flush Actuator Wall Plate (+98 cm centerline)
-    const plateY = 0.98;
-    const plateOuter = enableShadows(
-      new THREE.Mesh(trackGeo(createRoundedBoxGeometry(0.246, 0.164, 0.012, 0.004)), matChrome),
-    );
-    plateOuter.position.set(0, plateY, wallFaceZ + 0.006);
-    group.add(plateOuter);
+    // 8. Recessed Geberit Sigma Dual-Flush Actuator Wall Plate (standalone viewer only; composed rooms mount dedicated Geberit panel)
+    if (!options.inRoomContext) {
+      const plateY = 0.98;
+      const plateOuter = enableShadows(
+        new THREE.Mesh(trackGeo(createRoundedBoxGeometry(0.246, 0.164, 0.012, 0.004)), matChrome),
+      );
+      plateOuter.position.set(0, plateY, wallFaceZ + 0.006);
+      group.add(plateOuter);
 
-    const plateRecess = new THREE.Mesh(
-      trackGeo(createRoundedBoxGeometry(0.214, 0.132, 0.006, 0.003)),
-      matPlateTrim,
-    );
-    plateRecess.position.set(0, plateY, wallFaceZ + 0.01);
-    group.add(plateRecess);
+      const plateRecess = new THREE.Mesh(
+        trackGeo(createRoundedBoxGeometry(0.214, 0.132, 0.006, 0.003)),
+        matPlateTrim,
+      );
+      plateRecess.position.set(0, plateY, wallFaceZ + 0.01);
+      group.add(plateRecess);
 
-    // Large 6L flush actuator button (left) + Eco 3L flush button (right)
-    const btnBig = enableShadows(
-      new THREE.Mesh(trackGeo(createRoundedBoxGeometry(0.108, 0.096, 0.009, 0.003)), matChrome),
-    );
-    btnBig.position.set(-0.042, plateY, wallFaceZ + 0.014);
-    group.add(btnBig);
+      // Large 6L flush actuator button (left) + Eco 3L flush button (right)
+      const btnBig = enableShadows(
+        new THREE.Mesh(trackGeo(createRoundedBoxGeometry(0.108, 0.096, 0.009, 0.003)), matChrome),
+      );
+      btnBig.position.set(-0.042, plateY, wallFaceZ + 0.014);
+      group.add(btnBig);
 
-    const btnEco = enableShadows(
-      new THREE.Mesh(trackGeo(createRoundedBoxGeometry(0.066, 0.096, 0.009, 0.003)), matChrome),
-    );
-    btnEco.position.set(0.056, plateY, wallFaceZ + 0.014);
-    group.add(btnEco);
+      const btnEco = enableShadows(
+        new THREE.Mesh(trackGeo(createRoundedBoxGeometry(0.066, 0.096, 0.009, 0.003)), matChrome),
+      );
+      btnEco.position.set(0.056, plateY, wallFaceZ + 0.014);
+      group.add(btnEco);
+    }
   } else if (asset.archetype === 'modern_rug') {
     // === UV-FIXED 1024px HIGH-LOW RELIEF ANATOLIA RUG + 192 PHYSICAL 3D TASSELS ===
     const rugTex = createAnatoliaRugTexture(
@@ -547,11 +552,13 @@ export function buildArchitecturalAssetMesh(
     const baseLift = 0.25;
     const centerY = baseLift + h / 2;
 
-    const wallTile = enableShadows(
-      new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.62, h + 0.48, 0.06)), matWallTile),
-    );
-    wallTile.position.set(0, centerY, -0.075);
-    group.add(wallTile);
+    if (!options.inRoomContext) {
+      const wallTile = enableShadows(
+        new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.62, h + 0.48, 0.06)), matWallTile),
+      );
+      wallTile.position.set(0, centerY, -0.075);
+      group.add(wallTile);
+    }
 
     for (const sx of [-1, 1]) {
       const rail = enableShadows(
