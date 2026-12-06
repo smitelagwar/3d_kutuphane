@@ -291,7 +291,7 @@ export const MaterialGalleryView: React.FC<MaterialGalleryViewProps> = ({
       `mimarkatalog_galeri_pbr_${batchMaterials.length}_malzeme_2k.py`,
       script,
     );
-    onToast(`${batchMaterials.length} dokulu Blender 4.x PBR paketi (.py) indirildi.`);
+    onToast(`${batchMaterials.length} dokulu Blender 5.3 PBR paketi (.py) indirildi.`);
   };
 
   const handleSelectCollection = (id: SurfaceCollectionId) => {
@@ -311,7 +311,7 @@ export const MaterialGalleryView: React.FC<MaterialGalleryViewProps> = ({
           </h1>
           <p className="text-[14px] text-[#52525B] mt-1.5 leading-relaxed">
             Seramik, mermer ve laminat başta olmak üzere mimari yüzey dokularını tek ekranda
-            inceleyin; herhangi bir dokuya tıklayarak Blender 4.x uyumlu PBR malzeme olarak indirin.
+            inceleyin; herhangi bir dokuya tıklayarak Blender 5.3 uyumlu PBR malzeme olarak indirin.
           </p>
         </div>
 

@@ -8,7 +8,9 @@ export type AppView =
   | 'studio'
   | 'discover'
   | 'api'
-  | 'instructions';
+  | 'instructions'
+  | 'roadmap'
+  | 'knowledge';
 
 interface HeaderProps {
   activeView: AppView;
@@ -25,6 +27,8 @@ const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'discover', label: 'Havuz' },
   { id: 'api', label: 'AI & API' },
   { id: 'instructions', label: 'Talimatlar' },
+  { id: 'roadmap', label: 'Beta Fikirler' },
+  { id: 'knowledge', label: 'Sistem Hafızası' },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -45,8 +49,8 @@ export const Header: React.FC<HeaderProps> = ({
           MimarKatalog
         </button>
 
-        {/* Zone 2: 5 concise single-line navigation links */}
-        <nav aria-label="Ana gezinme" className="hidden md:flex items-center gap-6 h-full">
+        {/* Zone 2: Single-line navigation links */}
+        <nav aria-label="Ana gezinme" className="hidden md:flex items-center gap-5 h-full">
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
             return (

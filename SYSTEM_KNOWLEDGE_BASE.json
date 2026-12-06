@@ -1,0 +1,130 @@
+{
+  "schemaVersion": "1.0",
+  "lastUpdatedAt": "2026-12-05T11:38:56.599Z",
+  "maintenanceProtocolVersion": "1.0",
+  "entries": [
+    {
+      "id": "kb-apartment-building-generator",
+      "date": "2026-12-05",
+      "status": "active",
+      "scope": "ai-blender",
+      "title": "Çok Katlı Türk Apartmanı Üreticisi v2.0 (Tek Apartman · Sıfır Çakışmalı Parametrik Motor)",
+      "summary": "Ayrık/Bitişik Nizam, 1/2/4 daire sıfır çakışmalı kat planları, Zero-Boolean asansör+merdiven döşeme boşlukları, geçilebilir iç/çelik kapılar, örnek kat süpürgelik/perde havuzu/LED, opsiyonel Çekme Teras Katı, eğimli otopark rampası + kuranglez, 4 ışık atmosferi, 6 kamera, 8sn video turu ve AI mobilya koordinat manifesti (aiFurnishingManifest) ile v2.0 yükseltmesi tamamlandı.",
+      "aiNotes": "AI ajanları tek apartman binası için POST /api/v1/apartment/validate (oda dünya koordinatları aiFurnishingManifest + spatialIntegrity için) ve POST /api/v1/apartment/compile?format=python (idempotent Blender 5.3 .py betiği için) uçlarını kullanmalıdır.",
+      "affectedFiles": [
+        "src/lib/apartmentTypes.ts",
+        "src/lib/apartmentPresets.ts",
+        "src/lib/apartmentCompiler.ts",
+        "src/lib/apartmentBlenderScript.ts",
+        "src/components/ApartmentBuilderPanel.tsx",
+        "src/lib/apartmentCompiler.test.ts",
+        "server.ts"
+      ]
+    },
+    {
+      "id": "kb-living-registry",
+      "date": "2026-12-05",
+      "status": "active",
+      "scope": "architecture",
+      "title": "Sürekli Güncellenen Sistem Hafızası & AI Devir Paketi",
+      "summary": "Üst menüde \"Beta Fikirler\" yanında canlı envanter, API/dosya haritası, Blender 5.3 kuralları ve kalıcı değişiklik günlüğü eklendi.",
+      "aiNotes": "Başka AI oturumuna geçerken /api/v1/system-registry.md veya /api/v1/system-registry okunmalı; her yeni özellik/güncelleme/kaldırma bu havuza kaydedilmelidir.",
+      "affectedFiles": [
+        "src/lib/systemKnowledgeRegistry.ts",
+        "src/components/SystemKnowledgeView.tsx",
+        "SYSTEM_KNOWLEDGE_BASE.json",
+        "server.ts"
+      ]
+    },
+    {
+      "id": "kb-spatial-qa-v11",
+      "date": "2026-12-05",
+      "status": "updated",
+      "scope": "spatial-qa",
+      "title": "Otomatik Mekânsal Denetçi v1.1 (Çok Katlı & 15 Hata Sınıfı)",
+      "summary": "Kat-bazlı Z, eksen-bağımsız 3D BVH, duvar bariyerli & komodin-şerit korumalı dar geçiş, 6 yeni AI hata sınıfı ve duvar-güvenli kamera kaçışı tamamlandı.",
+      "aiNotes": "Blender 5.3 içinde run_blender_spatial_qa() çağrılır; JSON çıktısı POST /api/v1/spatial-qa/repair-plan ile tek-tur onarım promptuna ve matrix_world yamasına çevrilir.",
+      "affectedFiles": [
+        "src/lib/spatialQaValidator.ts",
+        "src/components/SpatialQaPanel.tsx",
+        "src/lib/blender53AddonGenerator.ts",
+        "src/lib/spatialQaValidator.test.ts"
+      ]
+    },
+    {
+      "id": "kb-blender-53-compat",
+      "date": "2026-12-05",
+      "status": "active",
+      "scope": "ai-blender",
+      "title": "Blender 5.3 (Python 3.13) %100 Uyumluluk & N-Panel Eklentisi",
+      "summary": "1.006 katalog varlığı, 206 PBR shader, 24 HDRI, toplu sahne betiği ve N-Panel eklentisi Python 3 AST ve kaldırılmış 4.x API denetiminden geçirildi.",
+      "aiNotes": "Eski use_auto_smooth, use_nodes, use_ssr gibi 4.x özellikleri kaldırıldı; tüm testler blender53Compatibility.test.ts ile kilitli.",
+      "affectedFiles": [
+        "src/lib/blender53AddonGenerator.ts",
+        "src/lib/catalogLogic.ts",
+        "src/lib/pbrMaterialLibrary.ts",
+        "src/lib/hdriLightingLibrary.ts",
+        "src/lib/blender53Compatibility.test.ts"
+      ]
+    },
+    {
+      "id": "kb-beta-roadmap",
+      "date": "2026-12-05",
+      "status": "active",
+      "scope": "ui-ux",
+      "title": "Beta Fikirler (AI Mimari Üretim Yol Haritası)",
+      "summary": "Tamamen AI ile ev, daire, apartman ve villa üretimi için 5 kategoride 20 beta yol haritası önerisi ve kişisel not alanı eklendi.",
+      "aiNotes": "Henüz kodlanmamış fikirler BetaRoadmapView.tsx içinde durur; kodlanıp yayına alınanlar (ör. Spatial QA) hem orada Yayında işaretlenir hem buraya aktarılır.",
+      "affectedFiles": [
+        "src/components/BetaRoadmapView.tsx",
+        "src/components/Header.tsx"
+      ]
+    },
+    {
+      "id": "kb-catalog-pbr-hdri",
+      "date": "2026-12-04",
+      "status": "active",
+      "scope": "catalog-3d",
+      "title": "1.006 3D Varlık, 206 Türkiye PBR Shader & 24 HDRI Stüdyosu",
+      "summary": "Türkiye pazarı marka/ölçü doğrulamalı 3D katalog, oda tasarımları, çok parçalı satış renk kombinasyonları, 3 tonlu halılar, Doku Galerisi ve GLB optimizer proxy aktif.",
+      "aiNotes": "Tüm adetler canlı hesaplanır; büyük (>4 MB) harici GLB dosyaları server.ts üzerinden otomatik optimize edilir.",
+      "affectedFiles": [
+        "src/lib/catalogData.ts",
+        "src/lib/pbrMaterialLibrary.ts",
+        "src/lib/hdriLightingLibrary.ts",
+        "src/lib/glbBinaryOptimizer.ts"
+      ]
+    },
+    {
+      "id": "kb-planned-floorplan-compiler",
+      "date": "2026-12-05",
+      "status": "updated",
+      "scope": "ai-blender",
+      "title": "JSON Kat Planı → 3D Yapı Kabuğu Derleyicisi v2.0 (Çok Katlı · AI Auto-Heal · Blender 5.3)",
+      "summary": "v2.0 yükseltmesiyle çok katlı yapılar (stories[]), sadece oda listeli otomatik duvar sentezi, AI Auto-Heal (/api/v1/floorplan/heal + ?autoHeal=1), oda-bazlı çift yüz duvar kaplaması, konkav + merdiven boşluklu delikli ear-clipping döşeme, ışıklı duvar nişleri, kolonlar, parametrik merdivenler, balkon/teras + cam korkuluk, çatı parapeti, 3000K tavan spotları, 2mm mimari bevel ve oda-bazlı 2-nokta kameralar eklendi.",
+      "aiNotes": "AI ajanları ham bpy duvar çizmemeli; tek/çok katlı veya sadece rooms içeren JSON'u POST /api/v1/floorplan/compile?format=python&autoHeal=1 ile derleyip ardından Spatial QA ile mobilya yerleşimini doğrulamalıdır. Hazır 4 şablon arasında Çeşme 2 Katlı Dubleks Villa bulunur.",
+      "affectedFiles": [
+        "src/lib/floorplanShellCompiler.ts",
+        "src/lib/floorplanGeometry.ts",
+        "src/lib/floorplanTypes.ts",
+        "src/lib/floorplanPresets.ts",
+        "src/lib/floorplanBlenderScript.ts",
+        "src/components/FloorplanShellCompilerPanel.tsx",
+        "src/lib/floorplanShellCompiler.test.ts",
+        "server.ts"
+      ]
+    },
+    {
+      "id": "kb-planned-self-critique-render",
+      "date": "2026-12-05",
+      "status": "planned",
+      "scope": "ai-blender",
+      "title": "AI Görsel Geri Bildirim Döngüsü (Self-Critique Render)",
+      "summary": "Spatial QA geometri denetimini tamamlayan görsel estetik/ışık kontrolü için düşük sample çoklu kamera önizleme köprüsü.",
+      "aiNotes": "Geometri dışındaki malzeme/ışık/kompozisyon hatalarını yakalamak için Spatial QA'nın tamamlayıcısı olarak planlandı.",
+      "affectedFiles": [
+        "src/components/BetaRoadmapView.tsx"
+      ]
+    }
+  ]
+}

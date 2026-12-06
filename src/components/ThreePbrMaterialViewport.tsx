@@ -575,6 +575,8 @@ export const ThreePbrMaterialViewport: React.FC<ThreePbrMaterialViewportProps> =
     mat.normalMap = null;
     mat.bumpMap = null;
     mat.roughnessMap = null;
+    mat.aoMap = null;
+    mat.aoMapIntensity = 0;
 
     // Set base physical properties immediately for zero-flash responsiveness
     mat.color.set(material.baseHex);
@@ -606,17 +608,20 @@ export const ThreePbrMaterialViewport: React.FC<ThreePbrMaterialViewportProps> =
 
     if (material.sourceKind === 'procedural-cycles') {
       setLoadingMaps(false);
-      const { map, bumpMap, roughnessMap } = createProceduralThreeTextures(
+      const { map, normalMap, roughnessMap, aoMap } = createProceduralThreeTextures(
         material,
         maxAniso,
         baseRepeat,
       );
-      eng.activeTextures = [map, bumpMap, roughnessMap];
+      eng.activeTextures = [map, normalMap, roughnessMap, aoMap];
       mat.map = map;
-      mat.bumpMap = bumpMap;
-      mat.bumpScale = 0.032 * material.normalStrength * tuning.normalStrength;
+      mat.normalMap = normalMap;
+      const ns = Math.max(0.15, material.normalStrength * tuning.normalStrength);
+      mat.normalScale.set(ns, ns);
       mat.roughnessMap = roughnessMap;
       mat.roughness = Math.min(1.5, Math.max(0.15, tuning.roughnessMultiplier));
+      mat.aoMap = aoMap;
+      mat.aoMapIntensity = 0.62;
       // Apply neutral white or user tint
       const tinted = new THREE.Color('#FFFFFF').lerp(
         new THREE.Color(tuning.tintHex),

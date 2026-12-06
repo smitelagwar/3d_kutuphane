@@ -259,8 +259,8 @@ const SEEDS: CompactReadyMadeSeed[] = [
     surface: 'Meşe Kaplama Tabla + Metal Ayak & Yan Raflar',
     kw: ['bilgisayar masası', 'çalışma masası', 'öğrenci masası', 'genç odası masası'],
     rooms: ['Genç Odası', 'Çalışma Odası', 'Ev Ofis'],
-    summary: 'Laptop, monitör ve kitap düzeni için yan raflı 130×65×76 cm modern bilgisayar çalışma masası.',
-    src: { kind: 'obj', id: 'computer-desk-28c67457' },
+    summary: 'Laptop, monitör ve kitap düzeni için doğal ahşap tablalı ve metal ayaklı 130×65×76 cm modern öğrenci ve çalışma masası.',
+    src: { kind: 'ph', id: 'SchoolDesk_01' },
   },
   {
     id: 'hf-sim-desk-a01',
@@ -826,7 +826,7 @@ const SEEDS: CompactReadyMadeSeed[] = [
     kw: ['kitap', 'kitap seti', 'sehpa kitabı', 'dekoratif kitap', 'kitaplık'],
     rooms: ['Salon Sehpası', 'Kitaplık', 'Çalışma Masası'],
     summary: 'Orta sehpa, konsol ve kitaplık raf stylingi için 30×22×16 cm hazır dekoratif kitap grubu.',
-    src: { kind: 'ph', id: 'decorative_book_set_01' },
+    src: { kind: 'obj', id: 'books-household-props-challenge-19dacd96' },
   },
   {
     id: 'hf-obj-book-encyclopedia-0487cb08',

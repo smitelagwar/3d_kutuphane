@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Component, Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { INITIAL_TURKISH_ASSETS } from './lib/catalogData';
 import { filterAssets } from './lib/catalogLogic';
 import type {
@@ -10,17 +10,107 @@ import type {
 } from './lib/catalogTypes';
 import { Header, type AppView } from './components/Header';
 import { CatalogSection } from './components/CatalogSection';
-import { MaterialGalleryView } from './components/MaterialGalleryView';
-import { PbrMaterialLibraryView } from './components/PbrMaterialLibraryView';
-import { StudioInspectorView } from './components/StudioInspectorView';
-import { TurkishDiscoveryView } from './components/TurkishDiscoveryView';
-import { AiBlenderApiView } from './components/AiBlenderApiView';
-import { MasterInstructionsView } from './components/MasterInstructionsView';
-import { SceneDrawer } from './components/SceneDrawer';
-import { TURKISH_PBR_MATERIALS } from './lib/pbrMaterialLibrary';
-import { TURKISH_ARCH_HDRIS } from './lib/hdriLightingLibrary';
+
+const MaterialGalleryView = lazy(() =>
+  import('./components/MaterialGalleryView').then((m) => ({ default: m.MaterialGalleryView })),
+);
+const PbrMaterialLibraryView = lazy(() =>
+  import('./components/PbrMaterialLibraryView').then((m) => ({
+    default: m.PbrMaterialLibraryView,
+  })),
+);
+const StudioInspectorView = lazy(() =>
+  import('./components/StudioInspectorView').then((m) => ({ default: m.StudioInspectorView })),
+);
+const TurkishDiscoveryView = lazy(() =>
+  import('./components/TurkishDiscoveryView').then((m) => ({ default: m.TurkishDiscoveryView })),
+);
+const AiBlenderApiView = lazy(() =>
+  import('./components/AiBlenderApiView').then((m) => ({ default: m.AiBlenderApiView })),
+);
+const MasterInstructionsView = lazy(() =>
+  import('./components/MasterInstructionsView').then((m) => ({
+    default: m.MasterInstructionsView,
+  })),
+);
+const BetaRoadmapView = lazy(() =>
+  import('./components/BetaRoadmapView').then((m) => ({ default: m.BetaRoadmapView })),
+);
+const SystemKnowledgeView = lazy(() =>
+  import('./components/SystemKnowledgeView').then((m) => ({ default: m.SystemKnowledgeView })),
+);
+const SceneDrawer = lazy(() =>
+  import('./components/SceneDrawer').then((m) => ({ default: m.SceneDrawer })),
+);
+const BatchRoomRenderStudio = lazy(() =>
+  import('./components/BatchRoomRenderStudio').then((m) => ({ default: m.BatchRoomRenderStudio })),
+);
+
+function ViewLoadingFallback() {
+  return (
+    <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-[#71717A]">
+      <div className="w-5 h-5 rounded-full border-2 border-[#E4E4E7] border-t-[#18181B] animate-spin" />
+      <span>Modül yükleniyor...</span>
+    </div>
+  );
+}
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Beklenmeyen bir arayüz hatası oluştu.' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA] text-[#09090B] p-6">
+          <div className="max-w-md w-full bg-white border border-[#E4E4E7] rounded-xl p-6 shadow-sm space-y-3">
+            <h1 className="text-base font-semibold">MimarKatalog yüklenirken hata oluştu</h1>
+            <p className="text-xs text-[#52525B] break-words">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-3.5 py-2 rounded-lg bg-[#09090B] text-white text-xs font-medium hover:bg-[#27272A] cursor-pointer"
+            >
+              Sayfayı Yenile
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
+  const isBatchRenderMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('batchRender') === '1';
+  if (isBatchRenderMode) {
+    return (
+      <AppErrorBoundary>
+        <Suspense fallback={<ViewLoadingFallback />}>
+          <BatchRoomRenderStudio />
+        </Suspense>
+      </AppErrorBoundary>
+    );
+  }
+  return (
+    <AppErrorBoundary>
+      <MainCatalogApp />
+    </AppErrorBoundary>
+  );
+}
+
+function MainCatalogApp() {
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const initialStudioParam = searchParams?.get('studio') ?? null;
@@ -36,9 +126,16 @@ export default function App() {
         ? 'gallery'
         : initialViewParam === 'materials' || initialViewParam === 'hdri'
           ? 'materials'
-          : 'catalog',
+          : initialViewParam === 'api'
+            ? 'api'
+            : initialViewParam === 'roadmap'
+              ? 'roadmap'
+              : initialViewParam === 'knowledge'
+                ? 'knowledge'
+                : 'catalog',
   );
   const [assets, setAssets] = useState<ArchitecturalAsset[]>(INITIAL_TURKISH_ASSETS);
+  const [libraryCounts, setLibraryCounts] = useState({ pbr: 206, hdri: 24 });
   const [selection, setSelection] = useState<SceneSelectionItem[]>([]);
   const [activeStudioAssetId, setActiveStudioAssetId] = useState<string>(
     matchedInitialAsset ? matchedInitialAsset.id : INITIAL_TURKISH_ASSETS[0].id,
@@ -59,15 +156,38 @@ export default function App() {
     sortBy: 'featured',
   });
 
-  // Sync live catalog & AI/Blender selection from Express API
+  // Sync live catalog delta & AI/Blender selection from Express API (lightweight <1 KB delta)
   useEffect(() => {
-    fetch('/api/v1/catalog')
+    fetch('/api/v1/catalog/sync')
       .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data && Array.isArray(data.items) && data.items.length > 0) {
-          setAssets(data.items);
-        }
-      })
+      .then(
+        (data: {
+          pbrCount?: number;
+          hdriCount?: number;
+          addedAssets?: ArchitecturalAsset[];
+          roomRenderOverrides?: Record<string, string>;
+        } | null) => {
+          if (!data) return;
+          if (typeof data.pbrCount === 'number' && typeof data.hdriCount === 'number') {
+            setLibraryCounts({ pbr: data.pbrCount, hdri: data.hdriCount });
+          }
+          const added = Array.isArray(data.addedAssets) ? data.addedAssets : [];
+          const overrides = data.roomRenderOverrides ?? {};
+          const hasOverrides = Object.keys(overrides).length > 0;
+          if (added.length > 0 || hasOverrides) {
+            setAssets((prev) => {
+              const existingIds = new Set(prev.map((a) => a.id));
+              const nextAdded = added.filter((a) => !existingIds.has(a.id));
+              const merged = [...nextAdded, ...prev];
+              return hasOverrides
+                ? merged.map((a) =>
+                    overrides[a.id] ? { ...a, roomRenderUrl: overrides[a.id] } : a,
+                  )
+                : merged;
+            });
+          }
+        },
+      )
       .catch(() => {});
 
     fetch('/api/v1/selection')
@@ -287,74 +407,102 @@ export default function App() {
           />
         )}
 
-        {activeView === 'gallery' && (
-          <MaterialGalleryView
-            onToast={showToast}
-            onOpenInShaderStudio={(material) => {
-              setActivePbrMaterialId(material.id);
-              setActiveView('materials');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        )}
+        <Suspense fallback={<ViewLoadingFallback />}>
+          {activeView === 'gallery' && (
+            <MaterialGalleryView
+              onToast={showToast}
+              onOpenInShaderStudio={(material) => {
+                setActivePbrMaterialId(material.id);
+                setActiveView('materials');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          )}
 
-        {activeView === 'materials' && (
-          <PbrMaterialLibraryView
-            onToast={showToast}
-            initialTab={initialViewParam === 'hdri' ? 'hdri' : 'pbr'}
-            initialMaterialId={activePbrMaterialId}
-          />
-        )}
+          {activeView === 'materials' && (
+            <PbrMaterialLibraryView
+              onToast={showToast}
+              initialTab={initialViewParam === 'hdri' ? 'hdri' : 'pbr'}
+              initialMaterialId={activePbrMaterialId}
+            />
+          )}
 
-        {activeView === 'studio' && (
-          <StudioInspectorView
-            assets={assets}
-            activeAsset={activeStudioAsset}
-            initialFinishId={studioInitialFinishId}
-            onSelectAsset={(asset, finishId) => {
-              setActiveStudioAssetId(asset.id);
-              setStudioInitialFinishId(finishId);
-            }}
-            onAddToScene={(asset, finishId, customFinish) =>
-              handleAddToScene(asset, finishId, customFinish)
-            }
-            onBackToCatalog={handleBackToCatalog}
-            selectedIds={selectedIds}
-          />
-        )}
+          {activeView === 'studio' && (
+            <StudioInspectorView
+              assets={assets}
+              activeAsset={activeStudioAsset}
+              initialFinishId={studioInitialFinishId}
+              onSelectAsset={(asset, finishId) => {
+                setActiveStudioAssetId(asset.id);
+                setStudioInitialFinishId(finishId);
+              }}
+              onAddToScene={(asset, finishId, customFinish) =>
+                handleAddToScene(asset, finishId, customFinish)
+              }
+              onBackToCatalog={handleBackToCatalog}
+              selectedIds={selectedIds}
+            />
+          )}
 
-        {activeView === 'discover' && (
-          <TurkishDiscoveryView
-            initialQuery={discoveryPrefill}
-            existingAssetIds={existingAssetIds}
-            onAddDiscoveredToCatalog={handleAddDiscoveredToCatalog}
-            onInspectAsset={handleInspectAsset}
-          />
-        )}
+          {activeView === 'discover' && (
+            <TurkishDiscoveryView
+              initialQuery={discoveryPrefill}
+              existingAssetIds={existingAssetIds}
+              onAddDiscoveredToCatalog={handleAddDiscoveredToCatalog}
+              onInspectAsset={handleInspectAsset}
+            />
+          )}
 
-        {activeView === 'api' && (
-          <AiBlenderApiView
-            assets={assets}
-            selection={selection}
-            onAiSelectionApplied={(items) => {
-              setSelection(items);
-              showToast('AI seçimleri sahneye aktarıldı.');
-            }}
-            onOpenSceneDrawer={() => setDrawerOpen(true)}
-          />
-        )}
+          {activeView === 'api' && (
+            <AiBlenderApiView
+              assets={assets}
+              selection={selection}
+              onAiSelectionApplied={(items) => {
+                setSelection(items);
+                showToast('AI seçimleri sahneye aktarıldı.');
+              }}
+              onOpenSceneDrawer={() => setDrawerOpen(true)}
+            />
+          )}
 
-        {activeView === 'instructions' && (
-          <MasterInstructionsView onSavedToast={(msg) => showToast(msg)} />
-        )}
+          {activeView === 'instructions' && (
+            <MasterInstructionsView onSavedToast={(msg) => showToast(msg)} />
+          )}
+
+          {activeView === 'roadmap' && (
+            <BetaRoadmapView
+              onToast={(msg) => showToast(msg)}
+              onOpenFloorplanCompiler={() => {
+                setActiveView('api');
+                window.setTimeout(() => {
+                  document
+                    .getElementById('floorplan-shell-compiler')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 150);
+              }}
+              onOpenSpatialQa={() => {
+                setActiveView('api');
+                window.setTimeout(() => {
+                  document
+                    .getElementById('spatial-qa-validator')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 150);
+              }}
+            />
+          )}
+
+          {activeView === 'knowledge' && (
+            <SystemKnowledgeView assets={assets} onToast={(msg) => showToast(msg)} />
+          )}
+        </Suspense>
       </main>
 
       {/* Ultra-slim Minimal Footer */}
       <footer className="mt-8 border-t border-[#E5E7EB] bg-white">
         <div className="max-w-[1680px] mx-auto px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#71717A]">
           <span className="font-mono tabular-nums">
-            MimarKatalog · {assets.length} 3D Varlık · {TURKISH_PBR_MATERIALS.length} PBR Shader ·{' '}
-            {TURKISH_ARCH_HDRIS.length} HDRI · 1:1 Metrik Blender
+            MimarKatalog · {assets.length} 3D Varlık · {libraryCounts.pbr} PBR Shader ·{' '}
+            {libraryCounts.hdri} HDRI · 1:1 Metrik Blender
           </span>
           <div className="flex items-center gap-4">
             <a href="/api/v1/catalog" target="_blank" rel="noopener noreferrer" className="hover:text-[#09090B]">
@@ -375,18 +523,25 @@ export default function App() {
             <a href="/api/v1/master-instructions" target="_blank" rel="noopener noreferrer" className="hover:text-[#09090B]">
               MASTER.md API
             </a>
+            <a href="/api/v1/system-registry.md" target="_blank" rel="noopener noreferrer" className="hover:text-[#09090B]">
+              Sistem Hafızası (.md)
+            </a>
           </div>
         </div>
       </footer>
 
-      <SceneDrawer
-        open={drawerOpen}
-        items={selection}
-        onClose={() => setDrawerOpen(false)}
-        onRemoveItem={handleRemoveFromScene}
-        onUpdateQuantity={handleUpdateQuantity}
-        onClearAll={handleClearScene}
-      />
+      {drawerOpen && (
+        <Suspense fallback={null}>
+          <SceneDrawer
+            open={drawerOpen}
+            items={selection}
+            onClose={() => setDrawerOpen(false)}
+            onRemoveItem={handleRemoveFromScene}
+            onUpdateQuantity={handleUpdateQuantity}
+            onClearAll={handleClearScene}
+          />
+        </Suspense>
+      )}
 
       {toastMessage && (
         <div

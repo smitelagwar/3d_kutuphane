@@ -249,7 +249,7 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
     try {
       await navigator.clipboard.writeText(generatedSingleScript);
       setCopiedSingle(true);
-      onToast('Blender 4.x Principled BSDF kodu panoya kopyalandı.');
+      onToast('Blender 5.3 Principled BSDF kodu panoya kopyalandı.');
       window.setTimeout(() => setCopiedSingle(false), 1800);
     } catch {
       onToast('Pano erişimi engellendi; doğrudan .py dosyasını indirebilirsiniz.');
@@ -271,7 +271,7 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
   };
 
   const handleDownloadProceduralMap = async (
-    channel: 'diff' | 'nor_gl' | 'rough' | 'disp',
+    channel: 'diff' | 'nor_gl' | 'rough' | 'disp' | 'ao',
     label: string,
   ) => {
     if (activeMaterial.sourceKind !== 'procedural-cycles' || exportingTextures) return;
@@ -284,6 +284,7 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
         nor_gl: maps.normalGlCanvas,
         rough: maps.roughnessCanvas,
         disp: maps.heightCanvas,
+        ao: maps.aoCanvas,
       };
       const resLabel = proceduralExportRes === 2048 ? '2k' : '1k';
       const bytes = await canvasToPngBytes(canvasMap[channel]);
@@ -307,11 +308,12 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
     try {
       const resLabel = proceduralExportRes === 2048 ? '2k' : '1k';
       const maps = buildProceduralExportMaps(activeMaterial, proceduralExportRes, tuning);
-      const [diffBytes, norBytes, roughBytes, dispBytes] = await Promise.all([
+      const [diffBytes, norBytes, roughBytes, dispBytes, aoBytes] = await Promise.all([
         canvasToPngBytes(maps.diffuseCanvas),
         canvasToPngBytes(maps.normalGlCanvas),
         canvasToPngBytes(maps.roughnessCanvas),
         canvasToPngBytes(maps.heightCanvas),
+        canvasToPngBytes(maps.aoCanvas),
       ]);
       const readme = buildProceduralMaterialReadme(activeMaterial, resLabel, tuning);
       const zipBytes = buildZipArchive([
@@ -319,8 +321,9 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
         { filename: `${activeMaterial.slug}_nor_gl_${resLabel}.png`, data: norBytes },
         { filename: `${activeMaterial.slug}_rough_${resLabel}.png`, data: roughBytes },
         { filename: `${activeMaterial.slug}_disp_${resLabel}.png`, data: dispBytes },
+        { filename: `${activeMaterial.slug}_ao_${resLabel}.png`, data: aoBytes },
         {
-          filename: `mimarkatalog_${activeMaterial.slug}_blender4.py`,
+          filename: `mimarkatalog_${activeMaterial.slug}_blender53.py`,
           data: utf8ToBytes(generatedSingleScript),
         },
         { filename: 'OKU_BENDEN.txt', data: utf8ToBytes(readme) },
@@ -331,7 +334,7 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
         'application/zip',
       );
       onToast(
-        `"${activeMaterial.name}" 4'lü dikişsiz PBR doku + Blender scripti (.zip) indirildi.`,
+        `"${activeMaterial.name}" 5'li dikişsiz PBR doku (AO dahil) + Blender scripti (.zip) indirildi.`,
       );
     } catch {
       onToast('PBR doku paketi (.zip) oluşturulurken bir hata oluştu.');
@@ -382,7 +385,7 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
 
         <span className="text-[11px] font-mono tabular-nums text-[#71717A] whitespace-nowrap">
           {TURKISH_PBR_MATERIALS.length} PBR · {PRESET_TURKISH_PALETTES.length} Palet ·{' '}
-          {TURKISH_ARCH_HDRIS.length} HDRI · Blender 4.x Cycles/EEVEE
+          {TURKISH_ARCH_HDRIS.length} HDRI · Blender 5.3 Cycles/EEVEE
         </span>
       </div>
 
@@ -588,12 +591,12 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
                 Türk Mimarisi PBR Malzeme & Shader Kütüphanesi
               </h1>
               <p className="text-[13px] text-[#52525B] mt-1">
-                1:1 metrik ölçekli CC0 Poly Haven dokuları ve Blender 4.x Cycles/EEVEE prosedürel
+                1:1 metrik ölçekli CC0 Poly Haven dokuları ve Blender 5.3 Cycles/EEVEE prosedürel
                 Principled BSDF shader’ları — Asset Browser etiketli tek tık dışa aktarım.
               </p>
             </div>
             <div className="text-xs text-[#52525B] font-mono tabular-nums whitespace-nowrap shrink-0">
-              {polyHavenCount} CC0 Tarama · {proceduralCount} Prosedürel · Blender 4.x
+              {polyHavenCount} CC0 Tarama · {proceduralCount} Prosedürel · Blender 5.3
             </div>
           </div>
 
@@ -938,6 +941,14 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
                         </button>
                         <button
                           type="button"
+                          disabled={Boolean(exportingTextures)}
+                          onClick={() => handleDownloadProceduralMap('ao', 'Ambient Occlusion')}
+                          className="text-[#2563EB] hover:underline disabled:opacity-50 cursor-pointer"
+                        >
+                          AO
+                        </button>
+                        <button
+                          type="button"
                           id="pbr-download-zip-btn"
                           disabled={Boolean(exportingTextures)}
                           onClick={handleDownloadProceduralZip}
@@ -947,7 +958,7 @@ export const PbrMaterialLibraryView: React.FC<PbrMaterialLibraryViewProps> = ({
                           <span>
                             {exportingTextures === 'zip'
                               ? 'Hazırlanıyor…'
-                              : `4’lü PBR Set (.zip)`}
+                              : `5’li PBR Set (.zip)`}
                           </span>
                         </button>
                       </div>

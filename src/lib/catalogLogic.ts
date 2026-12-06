@@ -103,6 +103,96 @@ export function filterAssets(
   return filtered;
 }
 
+function sourceQualityRank(asset: ArchitecturalAsset): number {
+  if (asset.sourceOrigin === 'room-scene') return 0;
+  if (asset.sourceOrigin === 'interior-ready' || asset.sourceOrigin === 'bath-ready') return 1;
+  if (asset.sourceOrigin === 'abo-modern') return 2;
+  if (asset.sourceOrigin === 'polyhaven-cc0') return 3;
+  return 4;
+}
+
+function interleaveByProductGroup(list: ArchitecturalAsset[]): ArchitecturalAsset[] {
+  const prioritized = [...list].sort((a, b) => sourceQualityRank(a) - sourceQualityRank(b));
+  const buckets = new Map<string, ArchitecturalAsset[]>();
+  const groupKeys: string[] = [];
+
+  for (const item of prioritized) {
+    const key = classifyAssetGroup(item).id;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      buckets.set(key, bucket);
+      groupKeys.push(key);
+    }
+    bucket.push(item);
+  }
+
+  const interleaved: ArchitecturalAsset[] = [];
+  let round = 0;
+  let added = true;
+  while (added) {
+    added = false;
+    for (const k of groupKeys) {
+      const bucket = buckets.get(k)!;
+      if (round < bucket.length) {
+        interleaved.push(bucket[round]);
+        added = true;
+      }
+    }
+    round += 1;
+  }
+  return interleaved;
+}
+
+/**
+ * Orders catalog assets for showcase display when using the default 'featured' sort:
+ * - Always leads with verified photorealistic architectural room renders before raw 3D cutouts
+ *   across the Home overview, category views, and search queries (while preserving every asset).
+ * - Interleaves product groups in balanced round-robin for the unfiltered Home & Banyo overviews.
+ * - Respects explicit width/poly sorts untouched.
+ */
+export function orderCatalogForShowcase(
+  assets: ArchitecturalAsset[],
+  filters: CatalogFilterState,
+): ArchitecturalAsset[] {
+  if (filters.sortBy && filters.sortBy !== 'featured') {
+    return assets;
+  }
+
+  const rendered: ArchitecturalAsset[] = [];
+  const unrendered: ArchitecturalAsset[] = [];
+  for (const asset of assets) {
+    if (asset.roomRenderUrl) {
+      rendered.push(asset);
+    } else {
+      unrendered.push(asset);
+    }
+  }
+
+  const hasQuery = Boolean(filters.query.trim());
+  const isBanyoOverview =
+    !hasQuery &&
+    filters.category === 'Banyo' &&
+    (!filters.productGroup || filters.productGroup === 'all') &&
+    (!filters.subCategory || filters.subCategory === 'Tümü');
+
+  const isAllOverview =
+    !hasQuery &&
+    filters.category === 'Tümü' &&
+    (!filters.productGroup || filters.productGroup === 'all') &&
+    (!filters.source || filters.source === 'all') &&
+    filters.placement === 'all';
+
+  if (isAllOverview || isBanyoOverview) {
+    return [
+      ...interleaveByProductGroup(rendered),
+      ...interleaveByProductGroup(unrendered),
+    ];
+  }
+
+  return [...rendered, ...unrendered];
+}
+
 export function resolveFinish(
   asset: ArchitecturalAsset,
   finishId?: string,
@@ -315,29 +405,29 @@ export function generateBlenderPythonScript(
       pattern.id === 'oak_wood_grain' || pattern.id === 'marble_vein' || pattern.id === 'fluted_ribbed'
         ? `
             # Prosedürel mimari doku düğümü: ${pattern.label} (${pattern.id})
-            tex_coord = mat.node_tree.nodes.new("ShaderNodeTexCoord")
-            wave = mat.node_tree.nodes.new("ShaderNodeTexWave")
+            tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+            wave = nt.nodes.new("ShaderNodeTexWave")
             wave.wave_type = "BANDS"
             wave.bands_direction = "${pattern.id === 'fluted_ribbed' ? 'X' : 'Y'}"
             wave.inputs["Scale"].default_value = ${pattern.id === 'fluted_ribbed' ? '26.0' : pattern.id === 'marble_vein' ? '3.5' : '8.5'}
             wave.inputs["Distortion"].default_value = ${pattern.id === 'fluted_ribbed' ? '0.0' : pattern.id === 'marble_vein' ? '9.5' : '4.2'}
-            bump = mat.node_tree.nodes.new("ShaderNodeBump")
+            bump = nt.nodes.new("ShaderNodeBump")
             bump.inputs["Strength"].default_value = ${pattern.id === 'fluted_ribbed' ? '0.45' : pattern.id === 'marble_vein' ? '0.14' : '0.26'}
-            mat.node_tree.links.new(tex_coord.outputs["Object"], wave.inputs["Vector"])
-            mat.node_tree.links.new(wave.outputs["Fac"], bump.inputs["Height"])
-            mat.node_tree.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])`
+            nt.links.new(tex_coord.outputs["Object"], wave.inputs["Vector"])
+            nt.links.new(wave.outputs["Fac"], bump.inputs["Height"])
+            nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])`
         : hasTactilePattern
           ? `
             # Prosedürel mimari doku düğümü: ${pattern.label} (${pattern.id})
-            tex_coord = mat.node_tree.nodes.new("ShaderNodeTexCoord")
-            noise = mat.node_tree.nodes.new("ShaderNodeTexNoise")
+            tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+            noise = nt.nodes.new("ShaderNodeTexNoise")
             noise.inputs["Scale"].default_value = ${pattern.id === 'boucle_linen' ? '64.0' : pattern.id === 'brushed_pvd' ? '95.0' : '22.0'}
             noise.inputs["Detail"].default_value = 8.0
-            bump = mat.node_tree.nodes.new("ShaderNodeBump")
+            bump = nt.nodes.new("ShaderNodeBump")
             bump.inputs["Strength"].default_value = ${pattern.id === 'boucle_linen' ? '0.32' : pattern.id === 'brushed_pvd' ? '0.12' : '0.22'}
-            mat.node_tree.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
-            mat.node_tree.links.new(noise.outputs["Fac"], bump.inputs["Height"])
-            mat.node_tree.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])`
+            nt.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+            nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+            nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])`
           : '';
 
     const partSpecs = finish.partFinishes;
@@ -352,18 +442,18 @@ export function generateBlenderPythonScript(
             if base_links:
                 src_socket = base_links[0].from_socket
                 for lnk in base_links:
-                    mat.node_tree.links.remove(lnk)
-                rgb_bw = mat.node_tree.nodes.new("ShaderNodeRGBToBW")
-                ramp = mat.node_tree.nodes.new("ShaderNodeValToRGB")
+                    nt.links.remove(lnk)
+                rgb_bw = nt.nodes.new("ShaderNodeRGBToBW")
+                ramp = nt.nodes.new("ShaderNodeValToRGB")
                 ramp.color_ramp.elements[0].position = 0.12
                 ramp.color_ramp.elements[0].color = (${r3}, ${g3}, ${b3}, 1.0)
                 ramp.color_ramp.elements[1].position = 0.88
                 ramp.color_ramp.elements[1].color = (${r1}, ${g1}, ${b1}, 1.0)
                 mid_el = ramp.color_ramp.elements.new(0.50)
                 mid_el.color = (${r2}, ${g2}, ${b2}, 1.0)
-                mat.node_tree.links.new(src_socket, rgb_bw.inputs["Color"])
-                mat.node_tree.links.new(rgb_bw.outputs["Val"], ramp.inputs["Fac"])
-                mat.node_tree.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+                nt.links.new(src_socket, rgb_bw.inputs["Color"])
+                nt.links.new(rgb_bw.outputs["Val"], ramp.inputs["Fac"])
+                nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
             else:
                 bsdf.inputs["Base Color"].default_value = (${r1}, ${g1}, ${b1}, 1.0)
             if "Metallic" in bsdf.inputs:
@@ -373,21 +463,21 @@ export function generateBlenderPythonScript(
       : isMultiPartRetail && partSpecs
         ? `
             # Çok Parçalı Gerçek Satış Kombinasyonu (${finish.label} | ${finish.comboSummary || ''})
-            if "${finish.comboRole || ''}" == "botanical_plant" and any(k in low_name for k in ("leaf", "leaves", "foliage", "branch", "stem", "fern", "palm", "flower", "soil", "dirt", "bark", "moss", "frond", "twig")):
+            if ${JSON.stringify(finish.comboRole || '')} == "botanical_plant" and any(k in low_name for k in ("leaf", "leaves", "foliage", "branch", "stem", "fern", "palm", "flower", "soil", "dirt", "bark", "moss", "frond", "twig")):
                 continue
             is_metal_part = any(k in low_name for k in ("chrome", "metal", "steel", "brass", "gold", "handle", "hinge", "pivot", "faucet", "drain", "valve", "dial", "lock", "rail")) or (bsdf.inputs.get("Metallic") and bsdf.inputs["Metallic"].default_value > 0.55)
             is_ceramic_part = any(k in low_name for k in ("ceramic", "porcelain", "sink", "basin", "acrylic", "tray", "paper", "roll", "white", "mattress", "sheet", "pillow", "bedding", "shade", "opal", "globe", "bulb", "diffuser"))
             is_secondary_part = any(k in low_name for k in ("wood", "leg", "base", "frame", "seat", "lid", "plastic", "knob", "rubber", "nozzle", "panel", "screen", "cushion", "basket", "counter"))
-            if is_ceramic_part and not is_metal_part and "${finish.comboRole || ''}" in ("vanity", "laundry_cabinet", "shower_cabin", "towel_hardware", "bathtub", "bed_frame", "lighting_fixture"):
+            if is_ceramic_part and not is_metal_part and ${JSON.stringify(finish.comboRole || '')} in ("vanity", "laundry_cabinet", "shower_cabin", "towel_hardware", "bathtub", "bed_frame", "lighting_fixture"):
                 part_rgb, part_m, part_r = (${cr}, ${cg}, ${cb}, 1.0), ${Number((partSpecs.ceramic?.metalness ?? partSpecs.secondary.metalness).toFixed(2))}, ${Number((partSpecs.ceramic?.roughness ?? partSpecs.secondary.roughness).toFixed(2))}
-            elif is_metal_part and "${finish.comboRole || ''}" not in ("faucet_hardware", "towel_hardware", "shower_cabin", "appliance", "lighting_fixture"):
+            elif is_metal_part and ${JSON.stringify(finish.comboRole || '')} not in ("faucet_hardware", "towel_hardware", "shower_cabin", "appliance", "lighting_fixture"):
                 part_rgb, part_m, part_r = (${r3}, ${g3}, ${b3}, 1.0), ${Number(partSpecs.accent.metalness.toFixed(2))}, ${Number(partSpecs.accent.roughness.toFixed(2))}
             elif is_secondary_part:
                 part_rgb, part_m, part_r = (${r2}, ${g2}, ${b2}, 1.0), ${Number(partSpecs.secondary.metalness.toFixed(2))}, ${Number(partSpecs.secondary.roughness.toFixed(2))}
             else:
                 part_rgb, part_m, part_r = (${r1}, ${g1}, ${b1}, 1.0), ${Number(partSpecs.primary.metalness.toFixed(2))}, ${Number(Math.min(0.98, Math.max(0.05, partSpecs.primary.roughness + pattern.roughnessDelta)).toFixed(2))}
             for lnk in list(bsdf.inputs["Base Color"].links):
-                mat.node_tree.links.remove(lnk)
+                nt.links.remove(lnk)
             bsdf.inputs["Base Color"].default_value = part_rgb
             if "Metallic" in bsdf.inputs:
                 bsdf.inputs["Metallic"].default_value = part_m
@@ -396,7 +486,7 @@ export function generateBlenderPythonScript(
         : !finish.preserveOriginalTextures
           ? `
             for lnk in list(bsdf.inputs["Base Color"].links):
-                mat.node_tree.links.remove(lnk)
+                nt.links.remove(lnk)
             bsdf.inputs["Base Color"].default_value = (${r1}, ${g1}, ${b1}, 1.0)
             if "Metallic" in bsdf.inputs:
                 bsdf.inputs["Metallic"].default_value = ${Number(finish.metalness.toFixed(2))}
@@ -413,12 +503,15 @@ export function generateBlenderPythonScript(
         if obj.type != "MESH" or not obj.data:
             continue
         for mat in obj.data.materials:
-            if not mat or not mat.use_nodes:
+            if not mat:
+                continue
+            nt = _ensure_mat_nodes(mat)
+            if not nt:
                 continue
             low_name = mat.name.lower()
             if any(k in low_name for k in ("glass", "cam", "mirror", "ayna", "water", "emission", "indicator", "plastic__red", "plastic__blue")):
                 continue
-            bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
             if not bsdf:
                 continue
             alpha_inp = bsdf.inputs.get("Alpha")
@@ -438,29 +531,86 @@ export function generateBlenderPythonScript(
 `
         : '';
 
+    const safeDocName = asset.name.replace(/"""/g, "'''");
+    const safeDocBrand = asset.brandStyle.replace(/"""/g, "'''");
+    const printSummary = `MimarKatalog: '${asset.name}' (${finish.label} / ${pattern.label}) hazır PBR 3D modeli Blender 5.3 sahnesine 1:1 metrik ölçekle eklendi.`;
+
     return `"""
-MimarKatalog — Blender 4.x Hazır 3D Model İçe Aktarıcı (${asset.modelSource.license})
-Varlık: ${asset.name} (${asset.brandStyle})
+MimarKatalog — Blender 5.3 Hazır 3D Model İçe Aktarıcı (${asset.modelSource.license} · 4.2+ Uyumlu)
+Varlık: ${safeDocName} (${safeDocBrand})
 Kategori: ${asset.category}${asset.subCategory ? ` / ${asset.subCategory}` : ''} | Gerçek Ölçü: ${asset.dimensionsCm.width}x${asset.dimensionsCm.depth}x${asset.dimensionsCm.height} cm
 Poligon: ~${asset.polyEstimate} tri | Kaplama: ${finish.label} (${finish.primaryHex}) | Doku: ${pattern.label}
 ${blendUrl ? `Doğrudan .blend: ${blendUrl}` : `Doğrudan .glb: ${fullGltfUrl}`}
-Kullanım: Blender > Scripting > Run Script veya Blender MCP execute_blender_code
+Kullanım: Blender 5.3 > Scripting > Run Script veya MimarKatalog N-Panel Eklentisi
 """
 import bpy
 import os
 import tempfile
 import urllib.request
+from mathutils import Vector
+
+def _ensure_object_mode():
+    active = bpy.context.active_object
+    if active is not None and active.mode != "OBJECT":
+        try:
+            bpy.ops.object.mode_set(mode="OBJECT")
+        except Exception:
+            pass
+
+def _ensure_mat_nodes(mat):
+    if bpy.app.version < (5, 0, 0) and hasattr(mat, "use_nodes"):
+        mat.use_nodes = True
+    return getattr(mat, "node_tree", None)
+
+def _normalize_metric_bounds(imported_objs, root, target_m, placement, origin):
+    meshes = [o for o in imported_objs if o.type == "MESH" and o.data and len(o.data.vertices) > 0]
+    if not meshes:
+        return
+    bpy.context.view_layer.update()
+    xs, ys, zs = [], [], []
+    for m in meshes:
+        for corner in m.bound_box:
+            wc = m.matrix_world @ Vector(corner)
+            xs.append(wc.x)
+            ys.append(wc.y)
+            zs.append(wc.z)
+    cur_max = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs), 1e-4)
+    tgt_max = max(target_m[0], target_m[1], target_m[2], 0.05)
+    scale_fac = tgt_max / cur_max
+    if abs(scale_fac - 1.0) > 0.08:
+        root.scale = (scale_fac, scale_fac, scale_fac)
+        bpy.context.view_layer.update()
+    xs, ys, zs = [], [], []
+    for m in meshes:
+        for corner in m.bound_box:
+            wc = m.matrix_world @ Vector(corner)
+            xs.append(wc.x)
+            ys.append(wc.y)
+            zs.append(wc.z)
+    cx = (min(xs) + max(xs)) * 0.5
+    cy = (min(ys) + max(ys)) * 0.5
+    ref_z = max(zs) if placement == "ceiling" else ((min(zs) + max(zs)) * 0.5 if placement == "wall-mounted" else min(zs))
+    root.location.x += (origin[0] - cx)
+    root.location.y += (origin[1] - cy)
+    root.location.z += (origin[2] - ref_z)
 
 def import_${pyName}(origin=(${position.x}, ${position.y}, ${position.z})):
+    _ensure_object_mode()
+    scene = bpy.context.scene
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = 1.0
+
     col_name = "MimarKatalog_${pyName}"
     col = bpy.data.collections.get(col_name) or bpy.data.collections.new(col_name)
-    if col.name not in bpy.context.scene.collection.children:
-        bpy.context.scene.collection.children.link(col)
+    if col.name not in scene.collection.children:
+        scene.collection.children.link(col)
 
     model_url = ${JSON.stringify(fullGltfUrl)}
     tmp_path = os.path.join(tempfile.gettempdir(), "${pyName}${ext}")
     print(f"MimarKatalog: Hazır 3D model indiriliyor -> {model_url}")
-    urllib.request.urlretrieve(model_url, tmp_path)
+    req = urllib.request.Request(model_url, headers={"User-Agent": "MimarKatalog-Blender/5.3"})
+    with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_path, "wb") as fp:
+        fp.write(resp.read())
 
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=tmp_path)
@@ -478,6 +628,8 @@ def import_${pyName}(origin=(${position.x}, ${position.y}, ${position.z})):
         col.objects.link(obj)
         if obj.parent is None:
             obj.parent = root
+
+    _normalize_metric_bounds(imported, root, (${w}, ${d}, ${h}), ${JSON.stringify(asset.placement)}, origin)
 ${applyOverrideBlock}${roomExtractBlock}
     try:
         col.asset_mark()
@@ -487,7 +639,7 @@ ${applyOverrideBlock}${roomExtractBlock}
     except Exception:
         pass
 
-    print("MimarKatalog: '${asset.name}' (${finish.label} / ${pattern.label}) hazır PBR 3D modeli 1:1 metrik ölçekle sahneye eklendi.")
+    print(${JSON.stringify(printSummary)})
     return root
 
 if __name__ == "__main__":
@@ -505,35 +657,62 @@ if __name__ == "__main__":
     pattern.id === 'fluted_ribbed' || pattern.id === 'oak_wood_grain' || pattern.id === 'marble_vein'
       ? `
     # Seçili dokunsal mimari doku (${pattern.label}) ana dolap malzemesine bağlanıyor
-    if mat_primary.use_nodes:
-        bsdf_p = mat_primary.node_tree.nodes.get("Principled BSDF")
-        tc = mat_primary.node_tree.nodes.new("ShaderNodeTexCoord")
-        wv = mat_primary.node_tree.nodes.new("ShaderNodeTexWave")
+    _nt_p = _ensure_mat_nodes(mat_primary)
+    bsdf_p = next((n for n in _nt_p.nodes if n.type == "BSDF_PRINCIPLED"), None) if _nt_p else None
+    if bsdf_p:
+        tc = _nt_p.nodes.new("ShaderNodeTexCoord")
+        wv = _nt_p.nodes.new("ShaderNodeTexWave")
         wv.wave_type = "BANDS"
         wv.bands_direction = "${pattern.id === 'fluted_ribbed' ? 'X' : 'Y'}"
         wv.inputs["Scale"].default_value = ${pattern.id === 'fluted_ribbed' ? '28.0' : pattern.id === 'marble_vein' ? '3.5' : '9.0'}
         wv.inputs["Distortion"].default_value = ${pattern.id === 'fluted_ribbed' ? '0.0' : pattern.id === 'marble_vein' ? '9.0' : '4.0'}
-        bp = mat_primary.node_tree.nodes.new("ShaderNodeBump")
+        bp = _nt_p.nodes.new("ShaderNodeBump")
         bp.inputs["Strength"].default_value = ${pattern.id === 'fluted_ribbed' ? '0.45' : '0.22'}
-        mat_primary.node_tree.links.new(tc.outputs["Object"], wv.inputs["Vector"])
-        mat_primary.node_tree.links.new(wv.outputs["Fac"], bp.inputs["Height"])
-        mat_primary.node_tree.links.new(bp.outputs["Normal"], bsdf_p.inputs["Normal"])`
+        _nt_p.links.new(tc.outputs["Object"], wv.inputs["Vector"])
+        _nt_p.links.new(wv.outputs["Fac"], bp.inputs["Height"])
+        _nt_p.links.new(bp.outputs["Normal"], bsdf_p.inputs["Normal"])`
       : '';
 
+  const safeCadDocName = asset.name.replace(/"""/g, "'''");
+  const safeCadDocBrand = asset.brandStyle.replace(/"""/g, "'''");
+
   return `"""
-MimarKatalog — Blender 4.x Türk Mimari CAD Varlık Oluşturucu
-Varlık: ${asset.name} (${asset.brandStyle})
+MimarKatalog — Blender 5.3 Türk Mimari CAD Varlık Oluşturucu (4.2+ Uyumlu)
+Varlık: ${safeCadDocName} (${safeCadDocBrand})
 Kategori: ${asset.category} | Ölçü: ${asset.dimensionsCm.width}x${asset.dimensionsCm.depth}x${asset.dimensionsCm.height} cm
-Kaplama: ${finish.label} (${finish.primaryHex}) | Doku: ${pattern.label} | Render Motoru: Cycles / EEVEE
+Kaplama: ${finish.label} (${finish.primaryHex}) | Doku: ${pattern.label} | Render Motoru: Cycles / BLENDER_EEVEE
 Not: Yüksek çözünürlüklü tambur/hasır/shaker mesh için 3D Stüdyo'dan ".GLB İndir" butonunu da kullanabilirsiniz.
 """
 import bpy
 import math
+from mathutils import Matrix
+
+def _ensure_object_mode():
+    active = bpy.context.active_object
+    if active is not None and active.mode != "OBJECT":
+        try:
+            bpy.ops.object.mode_set(mode="OBJECT")
+        except Exception:
+            pass
+
+def _ensure_mat_nodes(mat):
+    if bpy.app.version < (5, 0, 0) and hasattr(mat, "use_nodes"):
+        mat.use_nodes = True
+    return getattr(mat, "node_tree", None)
+
+def _apply_scale_to_mesh(obj):
+    if obj.type != "MESH" or obj.data is None:
+        return
+    sx, sy, sz = obj.scale
+    if abs(sx - 1.0) > 1e-6 or abs(sy - 1.0) > 1e-6 or abs(sz - 1.0) > 1e-6:
+        obj.data.transform(Matrix.Diagonal((sx, sy, sz, 1.0)))
+        obj.scale = (1.0, 1.0, 1.0)
+        obj.data.update()
 
 def make_pbr_material(name, rgb, roughness, metallic=0.0, emission=0.0):
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name=name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    nt = _ensure_mat_nodes(mat)
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None) if nt else None
     if bsdf:
         bsdf.inputs["Base Color"].default_value = (rgb[0], rgb[1], rgb[2], 1.0)
         bsdf.inputs["Roughness"].default_value = roughness
@@ -553,7 +732,7 @@ def add_part(col, name, kind, loc, scale, mat, bevel=0.015, rot=(0, 0, 0)):
     obj = bpy.context.active_object
     obj.name = name
     obj.scale = scale
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    _apply_scale_to_mesh(obj)
     if bevel > 0 and kind == "cube":
         mod = obj.modifiers.new(name="Bevel", type="BEVEL")
         mod.width = bevel
@@ -566,10 +745,15 @@ def add_part(col, name, kind, loc, scale, mat, bevel=0.015, rot=(0, 0, 0)):
     return obj
 
 def build_${pyName}(origin=(${position.x}, ${position.y}, ${position.z})):
+    _ensure_object_mode()
+    scene = bpy.context.scene
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = 1.0
+
     col_name = "MimarKatalog_${pyName}"
     col = bpy.data.collections.get(col_name) or bpy.data.collections.new(col_name)
-    if col.name not in bpy.context.scene.collection.children:
-        bpy.context.scene.collection.children.link(col)
+    if col.name not in scene.collection.children:
+        scene.collection.children.link(col)
 
     mat_primary = make_pbr_material("${pyName}_Ana", (${r1}, ${g1}, ${b1}), ${finish.roughness}, ${finish.metalness})
     mat_secondary = make_pbr_material("${pyName}_Ikincil", (${r2}, ${g2}, ${b2}), ${Math.min(0.9, Number((finish.roughness * 0.7).toFixed(2)))}, ${Math.min(0.95, finish.metalness + 0.15)})
@@ -1338,15 +1522,16 @@ export function generateBatchSceneScript(
   }
 
   const header = `"""
-MimarKatalog — Toplu Blender 4.x Sahne Kurulum Betiği
+MimarKatalog — Toplu Blender 5.3 Sahne Kurulum Betiği (Python 3.13 · 4.2+ Uyumlu)
 Toplam Varlık: ${placed.length} adet
-Koordinat Sistemi: Blender Metrik (1 BU = 1 Metre, Z-Yukarı)
+Koordinat Sistemi: Blender Metrik (1 BU = 1 Metre, Z-Yukarı, 1:1 Otomatik Ölçek Hizalama)
 """
 import bpy
 import math
 import os
 import tempfile
 import urllib.request
+from mathutils import Matrix, Vector
 `;
 
   const blocks = placed.map((entry, idx) => {
@@ -1388,25 +1573,37 @@ ${blocks.join('\n\n')}
 
 if __name__ == "__main__":
 ${runnerCalls}
-    print("MimarKatalog: ${placed.length} adet 3D mimari varlık sahneye eklendi.")
+    print("MimarKatalog: ${placed.length} adet 3D mimari varlık Blender 5.3 sahnesine 1:1 metrik ölçekle eklendi.")
 `;
 }
 
 export function generateLlmsTxt(baseUrl: string, assets: ArchitecturalAsset[]): string {
   const lines = [
-    '# MimarKatalog — Türkiye Mimari Blender 3D Varlık Kütüphanesi',
+    '# MimarKatalog — Türkiye Mimari Blender 5.3 3D Varlık Kütüphanesi',
     '',
-    `> Blender 4.x ile villa, apartman dış cephe ve iç mekan görselleştirme projeleri için yapay zeka ajanlarının (LLM / Blender MCP / Python) doğrudan sorgulayıp seçebileceği ${assets.length} adet hazır modern mobilya (.GLB), Poly Haven CC0 (.GLTF/.BLEND) ve Türk mimari 3D varlık API servisi.`,
+    `> Blender 5.3 (Python 3.13 · 4.2+ uyumlu) ile villa, apartman dış cephe ve iç mekan görselleştirme projeleri için yapay zeka ajanlarının (LLM / Blender MCP / Python) doğrudan sorgulayıp seçebileceği ${assets.length} adet hazır modern mobilya (.GLB), Poly Haven CC0 (.GLTF/.BLEND) ve Türk mimari 3D varlık API servisi.`,
     '',
     '## API Endpoints',
+    `- GET ${baseUrl}/api/v1/system-registry.md : Başka yapay zeka ajanları için tüm sistem özellikleri, dosya haritası, Blender 5.3 kuralları ve sürekli güncellenen değişiklik günlüğünü tek parça Markdown olarak döndürür (ÖNCE BUNU OKU)`,
+    `- GET ${baseUrl}/api/v1/system-registry : Canlı sistem envanteri, API listesi ve kalıcı bilgi havuzu (JSON); POST/PUT/DELETE /api/v1/system-registry/entries ile güncellenebilir`,
+    `- GET ${baseUrl}/api/v1/blender-addon : Blender 5.3 için tek tıkla kurulabilen N-Panel Eklentisi (.py) indirir`,
+    `- POST ${baseUrl}/api/v1/floorplan/compile : v2.0 — Tek/çok katlı (\`stories[]\`) veya sadece oda listeli (otomatik duvar sentezli) 1:1 cm JSON kat planını alır; oda-bazlı çift yüz duvar kaplaması, konkav L/U + merdiven boşluklu döşeme, ışıklı niş, kolon, parametrik merdiven, balkon/teras, çatı parapeti, 3000K spot + gizli LED, 2mm bevel ve her oda için 2-nokta kameralı Blender 5.3 Python kabuk betiğine derler (?format=python&autoHeal=1 destekler)`,
+    `- POST ${baseUrl}/api/v1/floorplan/heal : AI tarafından üretilen kusurlu JSON kat planındaki köşe kaymalarını (<=3.5 cm), hatalı kapı/pencere ölçülerini ve tahmin edilen PBR isimlerini otomatik onarır`,
+    `- POST ${baseUrl}/api/v1/floorplan/validate : AI JSON kat planını derlemeden önce doğrular; kat/oda m², duvar/süpürgelik/LED/spot/merdiven metrajı ve çakışma/sınır uyarılarını döndürür (?autoHeal=1 destekler)`,
+    `- GET ${baseUrl}/api/v1/floorplan/presets : Hazır 4 Türk mimarisi JSON kat planı şablonunu (Modern Salon, Lüks 2+1 Daire, Bodrum Taş Villa, Çeşme 2 Katlı Dubleks Villa) ve v2.0 AI şema talimatını döndürür`,
+    `- POST ${baseUrl}/api/v1/apartment/compile : v2.0 — Tek apartman stiline göre parametrik Türk apartmanı üretir (bodrum+dükkan+normal, bodrum+normal, normal katlar; Ayrık/Bitişik Nizam sağır cephe uyumu, Çekme Teras Katı + pergola, Zero-Boolean asansör/merdiven döşeme boşlukları, gerçek iç bölme duvarları + çelik/iç kapılar, eğimli otopark rampası + kuranglez, 4 cephe derz kaplaması, 4 ışık atmosferi, 6 mimari kamera + 8sn 240-kare video turu, idempotent temiz kurulum ve AI mobilya yerleşim koordinat manifesti; ?format=python destekler)`,
+    `- POST ${baseUrl}/api/v1/apartment/validate : v2.0 — Apartman JSON konfigürasyonunu AI Auto-Heal ile doğrular; kat kotları, Blondel merdiven hesabı, spatialIntegrity (sıfır çakışma denetimi), aiFurnishingManifest (oda metre koordinatları), brüt/net m² ve autoHealed[] listesini döndürür`,
+    `- GET ${baseUrl}/api/v1/apartment/presets : v2.0 — Hazır 5 Türk apartmanı şablonunu (Ayrık/Bitişik Nizam, Çekme Katlı) ve güncel v2.0 AI JSON şema talimatını döndürür`,
+    `- GET ${baseUrl}/api/v1/spatial-qa/blender-script : Blender 5.3 içinde duvara giren mobilyaları, havada kalan objeleri, kapı açılım engelini, 70 cm altı dar geçişleri ve önü kapanan kameraları denetleyip JSON hata raporu veren Spatial QA Validator betiğini döndürür`,
+    `- POST ${baseUrl}/api/v1/spatial-qa/repair-plan : Blender'dan dönen Spatial QA JSON raporunu analiz edip tek tur AI düzeltme promptu ve hazır Blender 5.3 düzeltme yaması üretir`,
     `- GET ${baseUrl}/api/v1/catalog : Tüm 3D mimari varlıkları JSON olarak listeler (?q=, ?category=, ?placement=, ?maxWidthCm= destekler). Her kayıtta referenceImageUrl, modelSource (gltfUrl, blendUrl), modelingSpec ve aiRenderPrompt bulunur.`,
     `- GET ${baseUrl}/api/v1/catalog/:id : Tek bir varlığın metrik ölçülerini, Cycles PBR shader tarifini, doku/püskül detaylarını, AI promptlarını ve hazır 3D model URL'sini döndürür`,
     `- GET ${baseUrl}/api/v1/polyhaven/search?q=sofa : Poly Haven 522+ hazır CC0 Blender 3D model havuzunda canlı arama yapar`,
     `- GET ${baseUrl}/api/v1/polyhaven/:id/model.gltf : Herhangi bir Poly Haven CC0 modelini geçerli CDN doku bağlantılarıyla anında glTF 2.0 olarak servis eder`,
-    `- GET ${baseUrl}/api/v1/catalog/:id/blender-script : Varlığı Blender içinde 1:1 metrik ölçekle yükleyen .py betiğini döndürür`,
+    `- GET ${baseUrl}/api/v1/catalog/:id/blender-script : Varlığı Blender 5.3 içinde 1:1 metrik ölçekle yükleyen .py betiğini döndürür`,
     `- GET ${baseUrl}/api/v1/selection : Kullanıcının veya yapay zekanın seçtiği güncel Blender sahne listesini döndürür`,
     `- POST ${baseUrl}/api/v1/selection : JSON { "assetId": "...", "finishId": "...", "addedBy": "ai" } ile sahneye varlık ekler`,
-    `- GET ${baseUrl}/api/v1/selection/blender-script : Seçili tüm varlıkları çakışmasız (X,Y,Z) yerleşimle kuran toplu Blender Python betiğini indirir`,
+    `- GET ${baseUrl}/api/v1/selection/blender-script : Seçili tüm varlıkları çakışmasız (X,Y,Z) yerleşimle kuran toplu Blender 5.3 Python betiğini indirir`,
     `- POST ${baseUrl}/api/v1/ai-select : Doğal dilde mimari brif vererek katalogdan otomatik seçim yapar`,
     `- GET ${baseUrl}/api/v1/master-instructions : Projenin MASTER.md talimat dosyasını (tüm kullanıcı istekleri ve kuralları) döndürür`,
     '',

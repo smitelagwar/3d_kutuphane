@@ -1369,7 +1369,7 @@ function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
 
-function buildBlenderHelpersSnippet(): string {
+export function buildBlenderHelpersSnippet(): string {
   return `def _set_input(node, names, value):
     for name in names:
         sock = node.inputs.get(name)
@@ -1389,10 +1389,16 @@ def _download_texture(url, dest_path):
     if os.path.exists(dest_path) and os.path.getsize(dest_path) > 1024:
         return dest_path
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-    req = urllib.request.Request(url, headers={"User-Agent": "MimarKatalog-Blender/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "MimarKatalog-Blender/5.3"})
     with urllib.request.urlopen(req, timeout=30) as resp, open(dest_path, "wb") as out:
         out.write(resp.read())
     return dest_path
+
+def _ensure_mat_nodes(mat):
+    """Blender 5.0–5.3: Yeni materyallerde node_tree varsayılan açıktır; use_nodes eski sürümler içindir."""
+    if bpy.app.version < (5, 0, 0) and hasattr(mat, "use_nodes"):
+        mat.use_nodes = True
+    return mat.node_tree
 
 def _load_image_node(nodes, url, local_path, colorspace, location):
     tex = nodes.new("ShaderNodeTexImage")
@@ -1432,6 +1438,7 @@ def _find_local_pbr_maps(slug, tex_root=None):
                     "nor_gl": os.path.join(d, f"{slug}_nor_gl_{res}.png"),
                     "rough": os.path.join(d, f"{slug}_rough_{res}.png"),
                     "disp": os.path.join(d, f"{slug}_disp_{res}.png"),
+                    "ao": os.path.join(d, f"{slug}_ao_{res}.png"),
                 }
     return None
 
@@ -1447,31 +1454,41 @@ def _wire_local_pbr_maps(nodes, links, mapping, bsdf, out, maps, normal_strength
         links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
         return tex
 
-    tex_diff = _load_local(maps.get("diff"), "sRGB", (-420, 300))
-    tex_rough = _load_local(maps.get("rough"), "Non-Color", (-420, 20))
-    tex_nor = _load_local(maps.get("nor_gl"), "Non-Color", (-420, -260))
-    tex_disp = _load_local(maps.get("disp"), "Non-Color", (-420, -540))
+    tex_diff = _load_local(maps.get("diff"), "sRGB", (-460, 380))
+    tex_ao = _load_local(maps.get("ao"), "Non-Color", (-460, 120))
+    tex_rough = _load_local(maps.get("rough"), "Non-Color", (-460, -140))
+    tex_nor = _load_local(maps.get("nor_gl"), "Non-Color", (-460, -400))
+    tex_disp = _load_local(maps.get("disp"), "Non-Color", (-460, -660))
 
-    if tex_diff is not None:
+    if tex_diff is not None and tex_ao is not None:
+        ao_mix = nodes.new("ShaderNodeMix")
+        ao_mix.data_type = 'RGBA'
+        ao_mix.blend_type = 'MULTIPLY'
+        ao_mix.location = (-80, 260)
+        ao_mix.inputs["Factor"].default_value = 0.45
+        links.new(tex_diff.outputs["Color"], ao_mix.inputs[6])
+        links.new(tex_ao.outputs["Color"], ao_mix.inputs[7])
+        links.new(ao_mix.outputs[2], bsdf.inputs["Base Color"])
+    elif tex_diff is not None:
         links.new(tex_diff.outputs["Color"], bsdf.inputs["Base Color"])
     if tex_rough is not None:
         links.new(tex_rough.outputs["Color"], bsdf.inputs["Roughness"])
     if tex_nor is not None:
         nor_map = nodes.new("ShaderNodeNormalMap")
-        nor_map.location = (160, -260)
+        nor_map.location = (160, -340)
         nor_map.inputs["Strength"].default_value = normal_strength
         links.new(tex_nor.outputs["Color"], nor_map.inputs["Color"])
         links.new(nor_map.outputs["Normal"], bsdf.inputs["Normal"])
     if tex_disp is not None and disp_scale > 0.0:
         disp = nodes.new("ShaderNodeDisplacement")
-        disp.location = (520, -440)
+        disp.location = (520, -480)
         disp.inputs["Midlevel"].default_value = 0.5
         disp.inputs["Scale"].default_value = disp_scale
         links.new(tex_disp.outputs["Color"], disp.inputs["Height"])
         links.new(disp.outputs["Displacement"], out.inputs["Displacement"])`;
 }
 
-function buildSingleMaterialFunctionCode(
+export function buildSingleMaterialFunctionCode(
   mat: PbrMaterialAsset,
   tuning: PbrTuningState,
 ): string {
@@ -1502,8 +1519,7 @@ function buildSingleMaterialFunctionCode(
     const urls = resolvePolyHavenMapUrls(mat.polyHaven, tuning.resolution);
     return `def ${fnName}(tex_root):
     mat = bpy.data.materials.get("${safeName}") or bpy.data.materials.new(name="${safeName}")
-    mat.use_nodes = True
-    nt = mat.node_tree
+    nt = _ensure_mat_nodes(mat)
     nodes = nt.nodes
     links = nt.links
     nodes.clear()
@@ -1566,7 +1582,9 @@ function buildSingleMaterialFunctionCode(
     links.new(tex_nor.outputs["Color"], nor_map.inputs["Color"])
     links.new(nor_map.outputs["Normal"], bsdf.inputs["Normal"])
 
-    # Gerçek Metrik Displacement
+    # Gerçek Metrik Displacement (Blender 5.3 mat.displacement_method)
+    if hasattr(mat, "displacement_method"):
+        mat.displacement_method = "BOTH"
     disp = nodes.new("ShaderNodeDisplacement")
     disp.location = (540, -480)
     disp.inputs["Midlevel"].default_value = 0.5
@@ -3002,8 +3020,7 @@ ${assetMarkBlock}
 
   return `def ${fnName}(tex_root=None):
     mat = bpy.data.materials.get("${safeName}") or bpy.data.materials.new(name="${safeName}")
-    mat.use_nodes = True
-    nt = mat.node_tree
+    nt = _ensure_mat_nodes(mat)
     nodes = nt.nodes
     links = nt.links
     nodes.clear()
@@ -3032,10 +3049,12 @@ ${
     ? `${procBody}`
     : `
     # ZIP paketinden çıkan 1K/2K dikişsiz PNG haritaları script yanında varsa otomatik bağla;
-    # yoksa Blender 4.x Cycles/EEVEE prosedürel düğüm ağacını kur.
+    # yoksa Blender 5.3 Cycles/EEVEE prosedürel düğüm ağacını kur.
     local_maps = _find_local_pbr_maps("${mat.slug}", tex_root)
     if local_maps is not None:
         links.new(tc.outputs["UV"], mapping.inputs["Vector"])
+        if hasattr(mat, "displacement_method"):
+            mat.displacement_method = "BOTH"
         _wire_local_pbr_maps(nodes, links, mapping, bsdf, out, local_maps, ${effNormal}, ${dispMeters})
         print(f"[MimarKatalog] Yerel dikişsiz PNG PBR haritaları bağlandı: ${mat.slug}")
     else:
@@ -3065,7 +3084,8 @@ export function generateBlenderPbrShaderScript(
     print(f"[MimarKatalog] '{mat.name}' malzeme kütüphanesine eklendi.")`;
 
   return `# ==============================================================================
-# MimarKatalog — Türk Mimarisi PBR Shader Scripti (Blender 4.x Cycles & EEVEE)
+# MimarKatalog — Türk Mimarisi PBR Shader Scripti (Blender 5.3 Cycles & BLENDER_EEVEE)
+# Uyumluluk : Blender 5.0–5.3+ (Python 3.13 · 4.2+ Geriye Uyumlu)
 # Malzeme   : ${material.name}
 # Kategori  : ${material.category}${material.brandOrQuarry ? `\n# Marka/Ocak: ${material.brandOrQuarry}${material.seriesName ? ` — ${material.seriesName}` : ''}` : ''}${material.commercialFormat ? `\n# Ticari Ebat: ${material.commercialFormat}${material.surfaceFinish ? ` · ${material.surfaceFinish}` : ''}` : ''}
 # Kaynak    : ${material.license}
@@ -3109,7 +3129,7 @@ export function generateBatchPbrLibraryScript(
     .join('\n');
 
   return `# ==============================================================================
-# MimarKatalog — Toplu Türk Mimarisi PBR Malzeme Kütüphanesi (Blender 4.x)
+# MimarKatalog — Toplu Türk Mimarisi PBR Malzeme Kütüphanesi (Blender 5.3 · 4.2+ Uyumlu)
 # İçerik    : ${materials.length} adet 1:1 Metrik PBR Shader (${resolution.toUpperCase()})
 # Asset Tag : ${markAsAsset ? 'Blender Asset Browser için otomatik işaretli (asset_mark)' : 'Standart Materyal'}
 # ==============================================================================

@@ -114,7 +114,9 @@ test('buildBlenderPbrPackageSpec emits valid Blender 4.x .py script and 4 PBR ch
     assignToSelected: false,
   });
   assert.equal(procSpec.isProcedural, true);
-  assert.equal(procSpec.mapChannels.length, 4);
+  assert.equal(procSpec.mapChannels.length, 5);
+  assert.ok(procSpec.mapChannels.some((c) => c.key === 'ao'));
   assert.ok(procSpec.blenderScript.includes('import bpy'));
+  assert.ok(procSpec.blenderScript.includes('_ao_'));
   assert.ok(procSpec.zipFilename.endsWith('_2k_pbr.zip'));
 });

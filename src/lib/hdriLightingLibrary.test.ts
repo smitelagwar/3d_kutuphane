@@ -96,7 +96,11 @@ test('generateBlenderHdriLightingScript supports CC0 HDRI, Nishita Physical Sky,
     videoMotion: 'slow_dolly',
   });
   assert.ok(nishitaPy.includes('ShaderNodeTexSky'));
+  assert.ok(nishitaPy.includes('sky.sky_type = "MULTIPLE_SCATTERING"'));
   assert.ok(nishitaPy.includes('sky.sky_type = "NISHITA"'));
+  assert.ok(nishitaPy.includes('_ensure_world_node_tree'));
+  assert.ok(nishitaPy.includes('_enable_best_cycles_gpu'));
+  assert.ok(nishitaPy.includes('channelbags'));
   assert.ok(nishitaPy.includes('scene.render.resolution_x = 3840'));
   assert.ok(nishitaPy.includes('scene.render.resolution_y = 2160'));
   assert.ok(nishitaPy.includes('kp.interpolation = "BEZIER"'));

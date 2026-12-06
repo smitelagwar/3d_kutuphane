@@ -259,14 +259,14 @@ export const HdriLightingStudioView: React.FC<HdriLightingStudioViewProps> = ({ 
       `mimarkatalog_isik_${modeTag}_${config.aspectPreset.replace(':', 'x')}.py`,
       generatedScript,
     );
-    onToast('Blender 4.x HDRI, AgX ve Shift-Lens kamera scripti indirildi.');
+    onToast('Blender 5.3 HDRI, AgX ve Shift-Lens kamera scripti indirildi.');
   };
 
   const handleCopyPy = async () => {
     try {
       await navigator.clipboard.writeText(generatedScript);
       setCopied(true);
-      onToast('Blender 4.x ışık & kamera Python kodu panoya kopyalandı.');
+      onToast('Blender 5.3 ışık & kamera Python kodu panoya kopyalandı.');
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       onToast('Pano erişimi engellendi; doğrudan .py dosyasını indirebilirsiniz.');
@@ -372,12 +372,12 @@ export const HdriLightingStudioView: React.FC<HdriLightingStudioViewProps> = ({ 
             </h1>
             <p className="text-[13px] text-[#52525B] mt-1">
               Villa dış cephe, iç mekan fotoğraf ve 4K/Reels tur videoları için 24 canlı CC0
-              HDRI, Nishita fiziksel gökyüzü, AgX ve 2-Nokta Perspektif Shift-Lens Blender 4.x
-              rigi.
+              HDRI, Çoklu Saçılımlı (Multiple Scattering) fiziksel gökyüzü, AgX ve 2-Nokta
+              Perspektif Shift-Lens Blender 5.3 rigi.
             </p>
           </div>
           <div className="text-xs text-[#52525B] font-mono tabular-nums whitespace-nowrap shrink-0 sm:mt-1.5">
-            24 CC0 HDRI · Nishita Gök · AgX · Shift-Lens
+            24 CC0 HDRI · Blender 5.3 · AgX · Shift-Lens
           </div>
         </div>
 

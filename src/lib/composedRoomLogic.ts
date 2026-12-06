@@ -260,7 +260,12 @@ export function buildComposedRoomBlenderScript(
       const rz = Number(p.rotYDeg.toFixed(1));
       const isGlb = Boolean(sub?.modelSource?.gltfUrl);
       const finishKey = p.finishId ?? sub?.defaultFinishId ?? '';
-      return `    {"idx": ${idx + 1}, "id": ${JSON.stringify(p.assetId)}, "role": ${JSON.stringify(p.roleLabel)}, "finish_id": ${JSON.stringify(finishKey)}, "loc": (${bx}, ${by}, ${bz}), "rot_z_deg": ${rz}, "is_glb": ${isGlb ? 'True' : 'False'}, "url": ${JSON.stringify(gltfUrl)}},`;
+      const dims = sub?.dimensionsCm ?? { width: 100, depth: 60, height: 80 };
+      const tw = Number((dims.width / 100).toFixed(3));
+      const td = Number((dims.depth / 100).toFixed(3));
+      const th = Number((dims.height / 100).toFixed(3));
+      const placementMode = sub?.placement ?? 'floor';
+      return `    {"idx": ${idx + 1}, "id": ${JSON.stringify(p.assetId)}, "role": ${JSON.stringify(p.roleLabel)}, "finish_id": ${JSON.stringify(finishKey)}, "loc": (${bx}, ${by}, ${bz}), "rot_z_deg": ${rz}, "target_m": (${tw}, ${td}, ${th}), "placement": ${JSON.stringify(placementMode)}, "is_glb": ${isGlb ? 'True' : 'False'}, "url": ${JSON.stringify(gltfUrl)}},`;
     })
     .join('\n');
 
@@ -271,13 +276,15 @@ export function buildComposedRoomBlenderScript(
     island = bpy.context.active_object
     island.name = "${pyName}_Kitchen_Island"
     island.scale = (${Number((spec.shell.kitchenIsland.widthCm / 100).toFixed(3))}, ${Number((spec.shell.kitchenIsland.depthCm / 100).toFixed(3))}, ${Number(((spec.shell.kitchenIsland.heightCm ?? 90) / 100).toFixed(3))})
-    island.data.materials.append(mat_accent)
-    island.parent = root`
+    _link_shell(island, mat_accent)`
     : '';
 
+  const safeRoomDocName = roomAsset.name.replace(/"""/g, "'''");
+  const safeRoomDocBrand = roomAsset.brandStyle.replace(/"""/g, "'''");
+
   return `"""
-MimarKatalog — Blender 4.x Hazır Kompoze Oda Tasarımı Oluşturucu
-Oda: ${roomAsset.name} (${roomAsset.brandStyle})
+MimarKatalog — Blender 5.3 Hazır Kompoze Oda Tasarımı Oluşturucu (4.2+ Uyumlu)
+Oda: ${safeRoomDocName} (${safeRoomDocBrand})
 Stil: ${spec.designStyle} | Ölçü: ${spec.shell.widthCm}x${spec.shell.depthCm}x${spec.shell.heightCm} cm
 Tema: ${finish.label} (${wallHex} / ${floorHex} / ${accentHex}) | Doku: ${pattern.label}
 İçerdiği Hazır Katalog Modeli: ${spec.placements.length} parça
@@ -287,22 +294,87 @@ import math
 import os
 import tempfile
 import urllib.request
+from mathutils import Matrix, Vector
+
+def _ensure_object_mode():
+    active = bpy.context.active_object
+    if active is not None and active.mode != "OBJECT":
+        try:
+            bpy.ops.object.mode_set(mode="OBJECT")
+        except Exception:
+            pass
+
+def _ensure_mat_nodes(mat):
+    if bpy.app.version < (5, 0, 0) and hasattr(mat, "use_nodes"):
+        mat.use_nodes = True
+    return getattr(mat, "node_tree", None)
+
+def _apply_scale_to_mesh(obj):
+    if obj.type != "MESH" or obj.data is None:
+        return
+    sx, sy, sz = obj.scale
+    if abs(sx - 1.0) > 1e-6 or abs(sy - 1.0) > 1e-6 or abs(sz - 1.0) > 1e-6:
+        obj.data.transform(Matrix.Diagonal((sx, sy, sz, 1.0)))
+        obj.scale = (1.0, 1.0, 1.0)
+        obj.data.update()
 
 def make_mat(name, rgba, rough=0.55, metal=0.0):
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    nt = _ensure_mat_nodes(mat)
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None) if nt else None
     if bsdf:
         bsdf.inputs["Base Color"].default_value = rgba
         bsdf.inputs["Roughness"].default_value = rough
         bsdf.inputs["Metallic"].default_value = metal
     return mat
 
+def _normalize_imported_to_metric(imported_objs, anchor, target_m, placement):
+    meshes = [o for o in imported_objs if o.type == "MESH" and o.data and len(o.data.vertices) > 0]
+    if not meshes:
+        return
+    bpy.context.view_layer.update()
+    xs, ys, zs = [], [], []
+    for m in meshes:
+        for corner in m.bound_box:
+            wc = m.matrix_world @ Vector(corner)
+            xs.append(wc.x)
+            ys.append(wc.y)
+            zs.append(wc.z)
+    cur_x = max(xs) - min(xs)
+    cur_y = max(ys) - min(ys)
+    cur_z = max(zs) - min(zs)
+    cur_max = max(cur_x, cur_y, cur_z, 1e-4)
+    tgt_max = max(target_m[0], target_m[1], target_m[2], 0.05)
+    scale_fac = tgt_max / cur_max
+    if abs(scale_fac - 1.0) > 0.08:
+        anchor.scale = (scale_fac, scale_fac, scale_fac)
+        bpy.context.view_layer.update()
+    # Dünya koordinatında (root origin dahil) Z=0 zemin / duvar / tavan kotuna tam hizala
+    target_world = anchor.matrix_world.translation.copy()
+    xs, ys, zs = [], [], []
+    for m in meshes:
+        for corner in m.bound_box:
+            wc = m.matrix_world @ Vector(corner)
+            xs.append(wc.x)
+            ys.append(wc.y)
+            zs.append(wc.z)
+    cx = (min(xs) + max(xs)) * 0.5
+    cy = (min(ys) + max(ys)) * 0.5
+    ref_z = max(zs) if placement == "ceiling" else ((min(zs) + max(zs)) * 0.5 if placement == "wall-mounted" else min(zs))
+    anchor.location.x += (target_world.x - cx)
+    anchor.location.y += (target_world.y - cy)
+    anchor.location.z += (target_world.z - ref_z)
+
 def build_${pyName}(origin=(${origin.x}, ${origin.y}, ${origin.z})):
+    _ensure_object_mode()
+    scene = bpy.context.scene
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = 1.0
+
     col_name = "MimarKatalog_${pyName}"
     col = bpy.data.collections.get(col_name) or bpy.data.collections.new(col_name)
-    if col.name not in bpy.context.scene.collection.children:
-        bpy.context.scene.collection.children.link(col)
+    if col.name not in scene.collection.children:
+        scene.collection.children.link(col)
 
     root = bpy.data.objects.new("${pyName}_RoomRoot", None)
     root.empty_display_type = "PLAIN_AXES"
@@ -313,27 +385,32 @@ def build_${pyName}(origin=(${origin.x}, ${origin.y}, ${origin.z})):
     mat_floor = make_mat("${pyName}_Floor", (${fr}, ${fg}, ${fb}, 1.0), 0.48, 0.02)
     mat_accent = make_mat("${pyName}_Accent", (${ar}, ${ag}, ${ab}, 1.0), 0.42, 0.05)
 
-    # Mimari Döşeme & İki Kesit Duvar (${wM}m x ${dM}m x ${hM}m)
+    def _link_shell(obj, mat):
+        _apply_scale_to_mesh(obj)
+        obj.data.materials.append(mat)
+        for _c in list(obj.users_collection):
+            _c.objects.unlink(obj)
+        col.objects.link(obj)
+        obj.parent = root
+
+    # Mimari Döşeme & İki Kesit Duvar (${wM}m x ${dM}m x ${hM}m — Uygulanmış 1:1 Metrik UV)
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, -0.06))
     floor_obj = bpy.context.active_object
     floor_obj.name = "${pyName}_FloorSlab"
     floor_obj.scale = (${wM}, ${dM}, 0.12)
-    floor_obj.data.materials.append(mat_floor)
-    floor_obj.parent = root
+    _link_shell(floor_obj, mat_floor)
 
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, ${Number((dM / 2 + 0.06).toFixed(3))}, ${Number((hM / 2).toFixed(3))}))
     back_wall = bpy.context.active_object
     back_wall.name = "${pyName}_BackWall"
     back_wall.scale = (${Number((wM + 0.12).toFixed(3))}, 0.12, ${hM})
-    back_wall.data.materials.append(mat_wall)
-    back_wall.parent = root
+    _link_shell(back_wall, mat_wall)
 
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(${Number((-wM / 2 - 0.06).toFixed(3))}, 0.0, ${Number((hM / 2).toFixed(3))}))
     left_wall = bpy.context.active_object
     left_wall.name = "${pyName}_LeftWall"
     left_wall.scale = (0.12, ${dM}, ${hM})
-    left_wall.data.materials.append(mat_wall)
-    left_wall.parent = root
+    _link_shell(left_wall, mat_wall)
 ${islandBlock}
 
     # Hazır Katalog Mobilya & Ankastre Yerleşim Listesi (${spec.placements.length} parça)
@@ -343,10 +420,13 @@ ${placementLines}
 
     for item in placements:
         if item["is_glb"]:
-            tmp_glb = os.path.join(tempfile.gettempdir(), f"mk_{item['id']}.glb")
+            ext = ".gltf" if item["url"].lower().endswith(".gltf") else ".glb"
+            tmp_glb = os.path.join(tempfile.gettempdir(), f"mk_{item['id']}{ext}")
             try:
                 if not os.path.exists(tmp_glb):
-                    urllib.request.urlretrieve(item["url"], tmp_glb)
+                    req = urllib.request.Request(item["url"], headers={"User-Agent": "MimarKatalog-Blender/5.3"})
+                    with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_glb, "wb") as fp:
+                        fp.write(resp.read())
                 before = set(bpy.data.objects)
                 bpy.ops.import_scene.gltf(filepath=tmp_glb)
                 imported = [o for o in bpy.data.objects if o not in before]
@@ -356,19 +436,38 @@ ${placementLines}
                 anchor.parent = root
                 col.objects.link(anchor)
                 for obj in imported:
+                    for _c in list(obj.users_collection):
+                        _c.objects.unlink(obj)
+                    col.objects.link(obj)
                     if obj.parent is None:
                         obj.parent = anchor
+                _normalize_imported_to_metric(imported, anchor, item["target_m"], item["placement"])
             except Exception as exc:
                 print(f"Uyarı ({item['id']}): {exc}")
         else:
-            # Prosedürel Türk CAD modeli için yerleşim ekseni oluşturuluyor
             anchor = bpy.data.objects.new(f"{item['idx']:02d}_{item['id']}_CAD", None)
             anchor.location = item["loc"]
             anchor.rotation_euler = (0.0, 0.0, math.radians(item["rot_z_deg"]))
             anchor.parent = root
             col.objects.link(anchor)
 
-    print("MimarKatalog: '${roomAsset.name}' (${spec.placements.length} hazır model) Blender sahnesine 1:1 metrik ölçekle kuruldu.")
+    # 24mm 2-Nokta Perspektif Mimari İç Mekan Kamerası (Numpad 0 ile anında önizle)
+    cam_data = bpy.data.cameras.get("${pyName}_Cam") or bpy.data.cameras.new("${pyName}_Cam")
+    cam_data.lens = 24.0
+    cam_data.sensor_width = 36.0
+    cam_data.shift_y = 0.04
+    cam_obj = bpy.data.objects.get("${pyName}_Cam") or bpy.data.objects.new("${pyName}_Cam", cam_data)
+    if cam_obj.name not in col.objects:
+        col.objects.link(cam_obj)
+    cam_obj.parent = root
+    cam_obj.location = (${Number((wM * 0.44).toFixed(3))}, ${Number((-dM * 0.46).toFixed(3))}, ${Number(Math.min(hM * 0.56, 1.55).toFixed(3))})
+    _aim = Vector((${Number((-wM * 0.1).toFixed(3))}, ${Number((dM * 0.12).toFixed(3))}, ${Number((hM * 0.4).toFixed(3))})) - cam_obj.location
+    cam_obj.rotation_euler = _aim.to_track_quat("-Z", "Y").to_euler()
+    cam_obj.rotation_euler.x = math.radians(90.0)
+    cam_obj.rotation_euler.y = 0.0
+    scene.camera = cam_obj
+
+    print("MimarKatalog: '${roomAsset.name}' (${spec.placements.length} hazır model) Blender 5.3 sahnesine 1:1 metrik ölçekle kuruldu.")
     return root
 
 if __name__ == "__main__":

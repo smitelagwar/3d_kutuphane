@@ -144,6 +144,7 @@ interface CompactExpandedRecord {
   thumbUrl: string;
   gltfUrl: string;
   license: string;
+  polyhavenId?: string;
   keywords: string[];
   sourceOrigin: 'interior-ready' | 'room-scene';
   isRoom: boolean;
@@ -726,25 +727,26 @@ const COMPACT_EXPANDED_RECORDS: CompactExpandedRecord[] = [
   },
   {
     "id": "exp-obj-parametric_arc_small_architectural_for",
-    "slug": "parametrik_kavisli_modern_villa_bahce_pergolasi_",
-    "name": "Parametrik Kavisli Modern Villa Bahçe Pergolası (28k Tri)",
-    "brandStyle": "Mimari Hazır 3D Model",
+    "slug": "villa_ferforje_bahce_ve_giris_kapisi",
+    "name": "Villa Ferforje Bahçe & Giriş Kapısı (340×245 cm)",
+    "brandStyle": "Poly Haven CC0 · Mimari Dış Cephe",
     "category": "Dış Cephe",
     "placement": "exterior-ground",
-    "mat": "wood",
+    "mat": "metal",
     "dimensionsCm": {
-      "width": 420,
-      "depth": 280,
-      "height": 270
+      "width": 340,
+      "depth": 28,
+      "height": 245
     },
-    "polyEstimate": 28020,
-    "thumbUrl": "https://huggingface.co/datasets/codepawl/objaverse-clean-glb/resolve/main/thumbs/parametric-arc-small-architectural-form-e761404c.webp",
-    "gltfUrl": "/api/v1/hf/glb/objaverse-clean-glb/parametric-arc-small-architectural-form-e761404c",
-    "license": "CC-BY-4.0",
+    "polyEstimate": 28400,
+    "thumbUrl": "https://cdn.polyhaven.com/asset_img/thumbs/large_iron_gate.png?width=512",
+    "gltfUrl": "/api/v1/polyhaven/large_iron_gate/model.gltf",
+    "polyhavenId": "large_iron_gate",
+    "license": "CC0 1.0 (Poly Haven)",
     "keywords": [
-      "parametrik pergola",
-      "villa pergola",
-      "bahçe gölgelik",
+      "ferforje kapı",
+      "villa bahçe kapısı",
+      "demir giriş kapısı",
       "dış cephe"
     ],
     "sourceOrigin": "interior-ready",
@@ -7423,11 +7425,18 @@ function expandRecord(r: CompactExpandedRecord): ArchitecturalAsset {
         ? `Blender 4.x Python (bpy): ${r.gltfUrl} tam oda sahnesini bpy.ops.import_scene.gltf ile içeri aktar. Ölçüyü ${d.width}x${d.depth}x${d.height} cm metrik sınıra normalize et. Sahne içindeki mobilyaları (koltuk, yatak, masa, dolap vb.) ayrı objeler halinde listele ve istenen objeyi hedef villa/daire koleksiyonuna ayıkla.`
         : `Blender 4.x Python (bpy): ${r.gltfUrl} hazır 3D varlığını içeri aktar, 1:1 metrik ölçüleri (${d.width}x${d.depth}x${d.height} cm) uygula, seçilen RAL/HEX kaplama ve doku düğümünü Principled BSDF üzerine bağla.`,
     },
-    modelSource: {
-      provider: 'hf',
-      gltfUrl: r.gltfUrl,
-      license: r.license,
-    },
+    modelSource: r.polyhavenId
+      ? {
+          provider: 'polyhaven',
+          polyhavenId: r.polyhavenId,
+          gltfUrl: r.gltfUrl,
+          license: r.license,
+        }
+      : {
+          provider: 'hf',
+          gltfUrl: r.gltfUrl,
+          license: r.license,
+        },
     sourceOrigin: r.sourceOrigin,
   };
 }

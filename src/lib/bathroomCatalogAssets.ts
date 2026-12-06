@@ -4087,8 +4087,8 @@ const BATH_SEEDS: BathRawSeed[] = [
   {
     "id": "bath-abo-b073whys32",
     "slug": "banyo-abo-b073whys32",
-    "name": "Mat Siyah Metal Çerçeveli Yuvarlak Banyo Aynası (Ø70)",
-    "brandStyle": "Trendyol Siyah Yuvarlak Banyo Aynası",
+    "name": "Pirinç Güneş Çerçeveli Yuvarlak Banyo Aynası (Ø70)",
+    "brandStyle": "Pirinç Tel Çerçeveli Yuvarlak Banyo Aynası",
     "subCategory": "Banyo Aynası & Aplik",
     "placement": "wall-mounted",
     "palette": "metal",
@@ -4106,12 +4106,13 @@ const BATH_SEEDS: BathRawSeed[] = [
     "keywords": [
       "banyo aynası",
       "yuvarlak banyo aynası",
-      "siyah ayna",
-      "ayna",
+      "pirinç ayna",
+      "gold ayna",
+      "güneş ayna",
       "duvar aynası"
     ],
-    "surfaceType": "Mat Siyah Demir Çerçeve + Ayna",
-    "summary": "Mat Siyah Metal Çerçeveli Yuvarlak Banyo Aynası (Ø70) — gerçek ürün fotoğrafıyla %100 birebir stüdyo taranmış PBR 3D banyo modeli (70×4×70 cm)."
+    "surfaceType": "Fırçalı Pirinç Tel Çerçeve + Ayna",
+    "summary": "Pirinç Güneş Çerçeveli Yuvarlak Banyo Aynası (Ø70) — gerçek ürün fotoğrafıyla %100 birebir stüdyo taranmış PBR 3D banyo modeli (70×4×70 cm)."
   },
   {
     "id": "bath-abo-b073wh17gb",
@@ -5725,15 +5726,15 @@ const BATH_SEEDS: BathRawSeed[] = [
   {
     "id": "bath-sim-drainage-a01",
     "slug": "banyo-sim-drainage-a01",
-    "name": "Paslanmaz Çelik Kare Banyo Yer Süzgeci (15×15)",
-    "brandStyle": "Duş İçi Yer Süzgeci / Gider",
+    "name": "Banyo Lavabo & Duş Altı Sifon Gider Borusu",
+    "brandStyle": "Banyo Tesisat / Sifon & Gider",
     "subCategory": "Aksesuar & Çamaşır",
     "placement": "floor",
-    "palette": "metal",
+    "palette": "ceramic",
     "dims": {
-      "width": 15,
-      "depth": 15,
-      "height": 3
+      "width": 45,
+      "depth": 12,
+      "height": 8
     },
     "poly": 87560,
     "thumbUrl": "https://huggingface.co/datasets/codepawl/simready-glb/resolve/main/thumbs/drainage_a01.webp",
@@ -5741,13 +5742,13 @@ const BATH_SEEDS: BathRawSeed[] = [
     "provider": "hf",
     "license": "CC-BY-4.0 · NVIDIA SimReady",
     "keywords": [
-      "banyo yer süzgeci",
-      "duş süzgeci",
-      "banyo gideri",
-      "süzgeç"
+      "banyo gider borusu",
+      "sifon",
+      "lavabo gideri",
+      "duş tesisatı"
     ],
-    "surfaceType": "304 Paslanmaz Çelik",
-    "summary": "Paslanmaz Çelik Kare Banyo Yer Süzgeci (15×15) — yüksek poligonlu (88k tri) stüdyo taranmış PBR 3D banyo modeli. 1:1 metrik ölçü (15×15×3 cm) ve Blender uyumlu."
+    "surfaceType": "Beyaz Polipropilen Tesisat Borusu",
+    "summary": "Banyo Lavabo & Duş Altı Sifon Gider Borusu — yüksek poligonlu (88k tri) stüdyo taranmış PBR 3D banyo tesisat modeli. 1:1 metrik ölçü (45×12×8 cm) ve Blender uyumlu."
   }
 ];
 

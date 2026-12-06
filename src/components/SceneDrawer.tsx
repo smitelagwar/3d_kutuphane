@@ -6,6 +6,7 @@ import {
   generateBatchSceneScript,
   resolveFinish,
 } from '../lib/catalogLogic';
+import { generateBlender53AddonScript } from '../lib/blender53AddonGenerator';
 
 interface SceneDrawerProps {
   open: boolean;
@@ -30,14 +31,29 @@ export const SceneDrawer: React.FC<SceneDrawerProps> = ({
 
   const placed = computeSceneLayout(items);
   const totalCount = items.reduce((sum, i) => sum + i.quantity, 0);
-  const batchPython = generateBatchSceneScript(items);
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+  const batchPython = generateBatchSceneScript(items, origin);
 
   const handleDownloadBatchPy = () => {
     const blob = new Blob([batchPython], { type: 'text/x-python;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'mimarkatalog_blender_sahne.py';
+    a.download = 'mimarkatalog_blender53_sahne.py';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadAddonPy = () => {
+    const addonCode = generateBlender53AddonScript(origin);
+    const blob = new Blob([addonCode], { type: 'text/x-python;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mimarkatalog_blender53_addon.py';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -216,7 +232,7 @@ export const SceneDrawer: React.FC<SceneDrawerProps> = ({
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#1E40AF] hover:bg-[#1E3A8A] rounded-lg transition-colors cursor-pointer"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
-              <span>Toplu Blender Sahne Betiği İndir (.py)</span>
+              <span>Toplu Blender 5.3 Sahne Betiği İndir (.py)</span>
             </button>
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -245,13 +261,23 @@ export const SceneDrawer: React.FC<SceneDrawerProps> = ({
                 <span>AI JSON Manifest</span>
               </button>
             </div>
-            <button
-              type="button"
-              onClick={onClearAll}
-              className="w-full py-1.5 text-xs font-medium text-[#6B7280] hover:text-red-600 transition-colors cursor-pointer"
-            >
-              Sahne Listesini Temizle
-            </button>
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                onClick={handleDownloadAddonPy}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#1E40AF] hover:underline cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Blender 5.3 N-Panel Eklentisi (.py)</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClearAll}
+                className="py-1 text-xs font-medium text-[#6B7280] hover:text-red-600 transition-colors cursor-pointer"
+              >
+                Listeyi Temizle
+              </button>
+            </div>
           </div>
         )}
       </div>

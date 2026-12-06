@@ -11,6 +11,7 @@ import {
   generateLlmsTxt,
   hexToLinearRgb,
   normalizeTurkish,
+  orderCatalogForShowcase,
   resolveFinish,
   resolvePattern,
 } from './catalogLogic';
@@ -269,7 +270,7 @@ test('generateBatchSceneScript combines HF Bathroom + Poly Haven + Turkish CAD a
 
   assert.match(batch, /def import_banyo_ds_r778_03_1/);
   assert.match(batch, /def build_anatolia_kabartmali_salon_halisi_2/);
-  assert.match(batch, /2 adet 3D mimari varlık sahneye eklendi/);
+  assert.match(batch, /2 adet 3D mimari varlık Blender 5\.3 sahnesine 1:1 metrik ölçekle eklendi/);
 });
 
 test('hexToLinearRgb and generateLlmsTxt return expected values', () => {
@@ -1181,4 +1182,82 @@ test('verified photorealistic architectural room renders (Phase 1 Batch 1: 30 fl
   assert.deepEqual(missingRenders, [], `Missing or low-res verified room renders:\n${missingRenders.join('\n')}`);
   assert.deepEqual(missingCutouts, [], `Missing or corrupt pure-white hover cutouts:\n${missingCutouts.join('\n')}`);
 });
+
+test('orderCatalogForShowcase leads with all verified photorealistic room renders before raw cutouts across overview, category, and search views while preserving explicit sorts', () => {
+  const defaultFilters = {
+    query: '',
+    category: 'Tümü' as const,
+    placement: 'all' as const,
+    source: 'all' as const,
+    sortBy: 'featured' as const,
+  };
+  const overview = orderCatalogForShowcase(INITIAL_TURKISH_ASSETS, defaultFilters);
+  assert.equal(overview.length, INITIAL_TURKISH_ASSETS.length, 'Must preserve every catalog asset');
+
+  const renderedCount = INITIAL_TURKISH_ASSETS.filter((a) => Boolean(a.roomRenderUrl)).length;
+  assert.ok(renderedCount >= 428, `Expected >=428 verified room renders, got ${renderedCount}`);
+  assert.ok(
+    overview.slice(0, renderedCount).every((a) => Boolean(a.roomRenderUrl)),
+    'Every card from #1 through #renderedCount on Home overview must be a verified photorealistic room render',
+  );
+  assert.ok(
+    overview.slice(renderedCount).every((a) => !a.roomRenderUrl),
+    'All unrendered cutout assets should follow cleanly after the verified room renders',
+  );
+
+  // Batch 21 newly generated models must appear inside the verified render block
+  const batch21Ids = [
+    'exp-obj-ergonomic_mesh_office_chair_cd5ef030',
+    'exp-sim-appliance_refrigerator_a01',
+    'exp-sim-furniture_table_coffee_low_a01',
+    'exp-sim-tv_a01',
+    'exp-sim-lamp_table_bedside_a01',
+  ];
+  for (const id of batch21Ids) {
+    const idx = overview.findIndex((a) => a.id === id);
+    assert.ok(idx >= 0 && idx < renderedCount, `Batch 21 asset ${id} must be inside rendered showcase (idx=${idx})`);
+  }
+
+  // Category filter should also lead with photorealistic renders
+  const fridgeCategory = filterAssets(INITIAL_TURKISH_ASSETS, {
+    query: '',
+    category: 'Mutfak Ankastre',
+    placement: 'all',
+    sortBy: 'featured',
+  });
+  const orderedAppliances = orderCatalogForShowcase(fridgeCategory, {
+    query: '',
+    category: 'Mutfak Ankastre',
+    placement: 'all',
+    sortBy: 'featured',
+  });
+  const mutfakVerifiedCount = fridgeCategory.filter((a) => Boolean(a.roomRenderUrl)).length;
+  assert.ok(mutfakVerifiedCount >= 7, 'Mutfak Ankastre should have at least 7 verified photorealistic renders');
+  for (let i = 0; i < mutfakVerifiedCount; i++) {
+    assert.ok(
+      Boolean(orderedAppliances[i]?.roomRenderUrl),
+      `Mutfak Ankastre slot ${i} should be a verified photorealistic room render`,
+    );
+  }
+
+  // Explicit sort modes must not be re-ordered by room render presence
+  const widthSorted = filterAssets(INITIAL_TURKISH_ASSETS, {
+    query: '',
+    category: 'Tümü',
+    placement: 'all',
+    sortBy: 'width-asc',
+  });
+  const afterShowcase = orderCatalogForShowcase(widthSorted, {
+    query: '',
+    category: 'Tümü',
+    placement: 'all',
+    sortBy: 'width-asc',
+  });
+  assert.deepEqual(
+    afterShowcase.map((a) => a.id),
+    widthSorted.map((a) => a.id),
+    'Explicit width-asc sort must remain untouched',
+  );
+});
+
 

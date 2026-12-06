@@ -59,13 +59,46 @@ import {
   type HdriResolution,
   type VideoMotionMode,
 } from './src/lib/hdriLightingLibrary.ts';
+import { generateBlender53AddonScript } from './src/lib/blender53AddonGenerator.ts';
+import {
+  generateAiRepairPromptFromReport,
+  generateBlender53SpatialQaScript,
+  generateBlenderAutoFixScriptFromReport,
+  parseSpatialQaReportJson,
+} from './src/lib/spatialQaValidator.ts';
+import {
+  DEFAULT_PERSISTENT_KNOWLEDGE_STORE,
+  buildSystemKnowledgeSnapshot,
+  renderSystemKnowledgeMarkdown,
+  sanitizeKnowledgeEntry,
+  type PersistentKnowledgeStore,
+} from './src/lib/systemKnowledgeRegistry.ts';
+import {
+  FLOORPLAN_PRESETS,
+  compileFloorplanGeometry,
+  generateBlender53ShellScript,
+  generateFloorplanAiSystemPrompt,
+  healFloorplanInput,
+  parseFloorplanJson,
+  type FloorplanSchemaInput,
+} from './src/lib/floorplanShellCompiler.ts';
+import { APARTMENT_PRESETS } from './src/lib/apartmentPresets.ts';
+import type { ApartmentBuildingInput } from './src/lib/apartmentTypes.ts';
+import {
+  compileApartmentBuilding,
+  generateApartmentAiSystemPrompt,
+  parseApartmentJson,
+} from './src/lib/apartmentCompiler.ts';
+import { generateBlender53ApartmentScript } from './src/lib/apartmentBlenderScript.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 
 // Live in-memory catalog & scene selection shared between Human UI and external AI / Blender MCP clients
+const INITIAL_ASSET_IDS = new Set(INITIAL_TURKISH_ASSETS.map((a) => a.id));
 let catalogAssets: ArchitecturalAsset[] = [...INITIAL_TURKISH_ASSETS];
+const roomRenderOverrides = new Map<string, string>();
 let sceneSelection: SceneSelectionItem[] = [];
 
 // In-memory caches for Poly Haven 522+ CC0 Blender model pool
@@ -512,6 +545,132 @@ async function createApp() {
     }
   });
 
+  // Persistent living System Knowledge Base (workspace root /SYSTEM_KNOWLEDGE_BASE.json)
+  const knowledgeBasePath = path.resolve(__dirname, 'SYSTEM_KNOWLEDGE_BASE.json');
+
+  async function readKnowledgeStore(): Promise<PersistentKnowledgeStore> {
+    try {
+      const raw = await fs.readFile(knowledgeBasePath, 'utf-8');
+      const parsed = JSON.parse(raw) as Partial<PersistentKnowledgeStore>;
+      if (parsed && Array.isArray(parsed.entries)) {
+        return {
+          schemaVersion: String(parsed.schemaVersion || '1.0'),
+          lastUpdatedAt: String(parsed.lastUpdatedAt || new Date().toISOString()),
+          maintenanceProtocolVersion: String(parsed.maintenanceProtocolVersion || '1.0'),
+          entries: parsed.entries,
+        };
+      }
+    } catch {
+      // Fall back to default seeded store if file missing or unreadable
+    }
+    return {
+      ...DEFAULT_PERSISTENT_KNOWLEDGE_STORE,
+      entries: [...DEFAULT_PERSISTENT_KNOWLEDGE_STORE.entries],
+    };
+  }
+
+  async function writeKnowledgeStore(store: PersistentKnowledgeStore): Promise<PersistentKnowledgeStore> {
+    const updated: PersistentKnowledgeStore = {
+      ...store,
+      lastUpdatedAt: new Date().toISOString(),
+    };
+    await fs.writeFile(knowledgeBasePath, JSON.stringify(updated, null, 2) + '\n', 'utf-8');
+    return updated;
+  }
+
+  app.get('/api/v1/system-registry', async (_req: Request, res: Response) => {
+    const store = await readKnowledgeStore();
+    res.json(buildSystemKnowledgeSnapshot(catalogAssets, store));
+  });
+
+  app.get('/api/v1/system-registry.md', async (req: Request, res: Response) => {
+    const store = await readKnowledgeStore();
+    const snapshot = buildSystemKnowledgeSnapshot(catalogAssets, store);
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="mimarkatalog-system-knowledge.md"');
+    res.send(renderSystemKnowledgeMarkdown(snapshot, getBaseUrl(req)));
+  });
+
+  app.post('/api/v1/system-registry/entries', async (req: Request, res: Response) => {
+    const entry = sanitizeKnowledgeEntry(req.body || {});
+    if (!entry) {
+      res.status(400).json({
+        error: 'Geçerli bir başlık (en az 3 karakter) ve özet (en az 5 karakter) girilmelidir.',
+      });
+      return;
+    }
+    try {
+      const store = await readKnowledgeStore();
+      const filtered = store.entries.filter((e) => e.id !== entry.id);
+      const saved = await writeKnowledgeStore({
+        ...store,
+        entries: [entry, ...filtered],
+      });
+      res.status(201).json({
+        entry,
+        snapshot: buildSystemKnowledgeSnapshot(catalogAssets, saved),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Bilgi havuzu kaydı yazılamadı.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.put('/api/v1/system-registry/entries/:id', async (req: Request, res: Response) => {
+    const targetId = String(req.params.id || '').trim();
+    try {
+      const store = await readKnowledgeStore();
+      const existing = store.entries.find((e) => e.id === targetId);
+      if (!existing) {
+        res.status(404).json({ error: `Bilgi havuzu kaydı bulunamadı: ${targetId}` });
+        return;
+      }
+      const merged = sanitizeKnowledgeEntry({
+        ...existing,
+        ...(req.body || {}),
+        id: existing.id,
+      });
+      if (!merged) {
+        res.status(400).json({ error: 'Güncellenen kayıt alanları geçersiz.' });
+        return;
+      }
+      const saved = await writeKnowledgeStore({
+        ...store,
+        entries: store.entries.map((e) => (e.id === existing.id ? merged : e)),
+      });
+      res.json({
+        entry: merged,
+        snapshot: buildSystemKnowledgeSnapshot(catalogAssets, saved),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Bilgi havuzu kaydı güncellenemedi.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/v1/system-registry/entries/:id', async (req: Request, res: Response) => {
+    const targetId = String(req.params.id || '').trim();
+    try {
+      const store = await readKnowledgeStore();
+      const exists = store.entries.some((e) => e.id === targetId);
+      if (!exists) {
+        res.status(404).json({ error: `Bilgi havuzu kaydı bulunamadı: ${targetId}` });
+        return;
+      }
+      const saved = await writeKnowledgeStore({
+        ...store,
+        entries: store.entries.filter((e) => e.id !== targetId),
+      });
+      res.json({
+        deletedId: targetId,
+        snapshot: buildSystemKnowledgeSnapshot(catalogAssets, saved),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Bilgi havuzu kaydı silinemedi.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
   // Machine-readable AI / Blender MCP discovery file
   app.get('/llms.txt', (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -833,16 +992,442 @@ async function createApp() {
     }
   });
 
+  // Native Blender 5.3 (Python 3.13) N-Panel Add-on (.py)
+  app.get('/api/v1/blender-addon', (req: Request, res: Response) => {
+    const script = generateBlender53AddonScript(getBaseUrl(req));
+    res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="mimarkatalog_blender53_addon.py"',
+    );
+    res.send(script);
+  });
+
+  // Blender 5.3 Spatial QA Validator (.py) — detects wall penetration, floating objects, blocked door swing, <70cm passages & blocked cameras
+  app.get('/api/v1/spatial-qa/blender-script', (req: Request, res: Response) => {
+    const parseOptNum = (v: unknown): number | undefined => {
+      if (v === undefined || v === null || v === '') return undefined;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : undefined;
+    };
+    const script = generateBlender53SpatialQaScript({
+      minPassageCm: parseOptNum(req.query.minPassageCm),
+      wallToleranceCm: parseOptNum(req.query.wallToleranceCm),
+      floorToleranceCm: parseOptNum(req.query.floorToleranceCm),
+      cameraClearanceCm: parseOptNum(req.query.cameraClearanceCm),
+      doorSwingAngleDeg: parseOptNum(req.query.doorSwingAngleDeg),
+      includeVisualMarkers: req.query.markers !== 'false',
+      autoFixSafeIssues: req.query.autoFix === 'true',
+    });
+    res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="mimarkatalog_spatial_qa.py"',
+    );
+    res.send(script);
+  });
+
+  // POST /api/v1/spatial-qa/repair-plan — parses Blender Spatial QA JSON report and returns single-turn AI prompt + executable Blender 5.3 patch script
+  app.post('/api/v1/spatial-qa/repair-plan', (req: Request, res: Response) => {
+    const rawInput =
+      typeof req.body?.rawReport === 'string'
+        ? req.body.rawReport
+        : typeof req.body?.reportJson === 'string'
+          ? req.body.reportJson
+          : req.body?.report
+            ? JSON.stringify(req.body.report)
+            : typeof req.body === 'object' && Array.isArray(req.body?.issues)
+              ? JSON.stringify(req.body)
+              : '';
+
+    const { report, error } = parseSpatialQaReportJson(rawInput);
+    if (!report || error) {
+      res.status(400).json({ error: error || 'Geçersiz Spatial QA raporu.' });
+      return;
+    }
+
+    res.json({
+      passed: report.passed,
+      summary: report.summary,
+      sceneStats: report.scene_stats,
+      issues: report.issues,
+      aiRepairPrompt: generateAiRepairPromptFromReport(report),
+      blenderFixScript: generateBlenderAutoFixScriptFromReport(report),
+    });
+  });
+
+  // =========================================================================
+  // JSON KAT PLANI -> 3D YAPI KABUĞU DERLEYİCİSİ v2.0 (Blender 5.3 Zero-Boolean)
+  // =========================================================================
+  function resolveIncomingFloorplan(body: unknown): {
+    plan: FloorplanSchemaInput | null;
+    error: string | null;
+    autoHealRequested: boolean;
+  } {
+    if (typeof body === 'string') {
+      const parsed = parseFloorplanJson(body);
+      return { ...parsed, autoHealRequested: false };
+    }
+    if (body && typeof body === 'object') {
+      const rec = body as Record<string, unknown>;
+      const autoHealRequested = rec.autoHeal === true || rec.autoHeal === '1' || rec.autoHeal === 'true';
+      if (typeof rec.rawJson === 'string') {
+        const parsed = parseFloorplanJson(rec.rawJson);
+        return { ...parsed, autoHealRequested };
+      }
+      if (typeof rec.planJson === 'string') {
+        const parsed = parseFloorplanJson(rec.planJson);
+        return { ...parsed, autoHealRequested };
+      }
+      if (rec.plan && typeof rec.plan === 'object') {
+        const parsed = parseFloorplanJson(JSON.stringify(rec.plan));
+        return { ...parsed, autoHealRequested };
+      }
+      if (Array.isArray(rec.stories) || Array.isArray(rec.rooms) || Array.isArray(rec.walls)) {
+        const parsed = parseFloorplanJson(JSON.stringify(rec));
+        return { ...parsed, autoHealRequested };
+      }
+    }
+    return {
+      plan: null,
+      error:
+        'Geçerli bir kat planı JSON gövdesi (`rooms`, `walls`+`rooms`, çok katlı `stories` dizisi veya `plan` alanı) gereklidir.',
+      autoHealRequested: false,
+    };
+  }
+
+  function isAutoHealQueryEnabled(req: Request, bodyFlag: boolean): boolean {
+    const q = String(req.query.autoHeal || '').toLowerCase();
+    return bodyFlag || q === '1' || q === 'true' || q === 'yes';
+  }
+
+  app.get('/api/v1/floorplan/presets', (req: Request, res: Response) => {
+    const baseUrl = getBaseUrl(req);
+    res.json({
+      schemaVersion: '2.0',
+      units: 'cm',
+      compileEndpoint: `${baseUrl}/api/v1/floorplan/compile`,
+      validateEndpoint: `${baseUrl}/api/v1/floorplan/validate`,
+      healEndpoint: `${baseUrl}/api/v1/floorplan/heal`,
+      aiSystemPrompt: generateFloorplanAiSystemPrompt(baseUrl),
+      presets: FLOORPLAN_PRESETS.map((p) => ({
+        id: p.id,
+        label: p.label,
+        subtitle: p.subtitle,
+        areaBadge: p.areaBadge,
+        storyBadge: p.storyBadge,
+        blenderScriptUrl: `${baseUrl}/api/v1/floorplan/presets/${p.id}/blender-script`,
+        plan: p.plan,
+      })),
+    });
+  });
+
+  app.get('/api/v1/floorplan/presets/:id/blender-script', (req: Request, res: Response) => {
+    const preset = FLOORPLAN_PRESETS.find((p) => p.id === req.params.id);
+    if (!preset) {
+      res.status(404).send('# Hata: Kat planı şablonu bulunamadı.');
+      return;
+    }
+    const compiled = compileFloorplanGeometry(preset.plan);
+    const script = generateBlender53ShellScript(compiled);
+    res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="mimarkatalog_shell_${preset.id}.py"`,
+    );
+    res.send(script);
+  });
+
+  app.post('/api/v1/floorplan/heal', (req: Request, res: Response) => {
+    const { plan, error } = resolveIncomingFloorplan(req.body);
+    if (!plan || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz kat planı JSON.' });
+      return;
+    }
+    const healed = healFloorplanInput(plan);
+    const compiled = compileFloorplanGeometry(healed.healedPlan);
+    res.status(compiled.valid ? 200 : 422).json({
+      valid: compiled.valid,
+      hadChanges: healed.hadChanges,
+      fixesApplied: healed.fixesApplied,
+      healedPlan: healed.healedPlan,
+      projectName: compiled.projectName,
+      storyCount: compiled.stories.length,
+      diagnostics: compiled.diagnostics,
+      metrics: compiled.metrics,
+    });
+  });
+
+  app.post('/api/v1/floorplan/validate', (req: Request, res: Response) => {
+    const { plan, error, autoHealRequested } = resolveIncomingFloorplan(req.body);
+    if (!plan || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz kat planı JSON.' });
+      return;
+    }
+    const useHeal = isAutoHealQueryEnabled(req, autoHealRequested);
+    const healResult = useHeal ? healFloorplanInput(plan) : null;
+    const effectivePlan = healResult ? healResult.healedPlan : plan;
+    const compiled = compileFloorplanGeometry(effectivePlan);
+    res.status(compiled.valid ? 200 : 422).json({
+      valid: compiled.valid,
+      autoHealed: Boolean(healResult?.hadChanges),
+      fixesApplied: healResult?.fixesApplied ?? [],
+      projectName: compiled.projectName,
+      storyIndex: compiled.storyIndex,
+      storyCount: compiled.stories.length,
+      ceilingHeightCm: compiled.ceilingHeightCm,
+      diagnostics: compiled.diagnostics,
+      metrics: compiled.metrics,
+      stories: compiled.stories.map((s) => ({
+        storyIndex: s.storyIndex,
+        storyName: s.name,
+        floorElevationCm: s.floorElevationCm,
+        ceilingHeightCm: s.ceilingHeightCm,
+        roomsCount: s.rooms.length,
+        wallsCount: s.walls.length,
+        columnsCount: s.columns.length,
+        balconiesCount: s.balconies.length,
+        stairsCount: s.stairs.length,
+        slabVoidsCount: s.slabVoids.length,
+        spotLightsCount: s.rooms.reduce((sum, r) => sum + (r.droppedCeiling?.spotPositionsCm.length ?? 0), 0),
+        camerasCount: s.cameras.length,
+      })),
+      rooms: compiled.rooms.map((r) => ({
+        id: r.id,
+        name: r.name,
+        areaM2: r.areaM2,
+        centroidCm: r.centroidCm,
+        baseboardSegments: r.baseboardRuns.length,
+        curtainPelmets: r.curtainPelmets.length,
+        hasDroppedCeiling: r.droppedCeiling !== null,
+      })),
+      walls: compiled.walls.map((w) => ({
+        id: w.id,
+        kind: w.kind,
+        thicknessCm: w.thicknessCm,
+        trimmedLengthCm: w.trimmedLengthCm,
+        inwardSign: w.inwardSign,
+        openingsCount: w.openings.length,
+        solidBoxesCount: w.solidBoxes.length,
+      })),
+    });
+  });
+
+  app.post('/api/v1/floorplan/compile', (req: Request, res: Response) => {
+    const { plan, error, autoHealRequested } = resolveIncomingFloorplan(req.body);
+    if (!plan || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz kat planı JSON.' });
+      return;
+    }
+    const useHeal = isAutoHealQueryEnabled(req, autoHealRequested);
+    const healResult = useHeal ? healFloorplanInput(plan) : null;
+    const effectivePlan = healResult ? healResult.healedPlan : plan;
+    const compiled = compileFloorplanGeometry(effectivePlan);
+    if (!compiled.valid) {
+      res.status(422).json({
+        valid: false,
+        autoHealed: Boolean(healResult?.hadChanges),
+        fixesApplied: healResult?.fixesApplied ?? [],
+        error: 'Kat planında kritik geometri hataları bulundu; `?autoHeal=1` ile otomatik onarmayı deneyebilir veya diagnostics listesini düzeltebilirsiniz.',
+        diagnostics: compiled.diagnostics,
+        metrics: compiled.metrics,
+      });
+      return;
+    }
+
+    const script = generateBlender53ShellScript(compiled);
+    const wantsPython =
+      req.query.format === 'python' ||
+      req.query.format === 'py' ||
+      (req.headers.accept || '').includes('text/x-python');
+
+    if (wantsPython) {
+      res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="mimarkatalog_shell_${compiled.projectName.toLowerCase()}.py"`,
+      );
+      res.send(script);
+      return;
+    }
+
+    res.json({
+      valid: true,
+      autoHealed: Boolean(healResult?.hadChanges),
+      fixesApplied: healResult?.fixesApplied ?? [],
+      projectName: compiled.projectName,
+      storyIndex: compiled.storyIndex,
+      storyCount: compiled.stories.length,
+      ceilingHeightCm: compiled.ceilingHeightCm,
+      diagnostics: compiled.diagnostics,
+      metrics: compiled.metrics,
+      starterCamera: compiled.starterCamera,
+      exteriorCamera: compiled.cameras.find((c) => c.kind === 'exterior') ?? null,
+      blenderScript: script,
+    });
+  });
+
+  // =========================================================================
+  // MULTI-STORY TURKISH APARTMENT BUILDING GENERATOR (SINGLE APARTMENT STYLE)
+  // =========================================================================
+  function resolveIncomingApartment(body: unknown): {
+    input: ApartmentBuildingInput | null;
+    error: string | null;
+  } {
+    if (typeof body === 'string') {
+      return parseApartmentJson(body);
+    }
+    if (body && typeof body === 'object') {
+      const rec = body as Record<string, unknown>;
+      if (typeof rec.json === 'string') {
+        return parseApartmentJson(rec.json);
+      }
+      if (rec.building && typeof rec.building === 'object') {
+        return parseApartmentJson(JSON.stringify(rec.building));
+      }
+      if (rec.buildingConfiguration || rec.normalFloors || rec.unitType) {
+        return parseApartmentJson(JSON.stringify(rec));
+      }
+    }
+    return {
+      input: null,
+      error:
+        'Geçerli bir apartman bina JSON gövdesi (`buildingConfiguration`, `normalFloors`, `unitType` veya `building` alanı) gereklidir.',
+    };
+  }
+
+  app.get('/api/v1/apartment/presets', (req: Request, res: Response) => {
+    const baseUrl = getBaseUrl(req);
+    res.json({
+      schemaVersion: '2.0',
+      units: 'cm',
+      compileEndpoint: `${baseUrl}/api/v1/apartment/compile`,
+      validateEndpoint: `${baseUrl}/api/v1/apartment/validate`,
+      aiSystemPrompt: generateApartmentAiSystemPrompt(baseUrl),
+      presets: APARTMENT_PRESETS.map((p) => ({
+        id: p.id,
+        labelTr: p.labelTr,
+        subtitleTr: p.subtitleTr,
+        configBadgeTr: p.configBadgeTr,
+        blenderScriptUrl: `${baseUrl}/api/v1/apartment/presets/${p.id}/blender-script`,
+        input: p.input,
+      })),
+    });
+  });
+
+  app.get('/api/v1/apartment/presets/:id/blender-script', (req: Request, res: Response) => {
+    const preset = APARTMENT_PRESETS.find((p) => p.id === req.params.id);
+    if (!preset) {
+      res.status(404).send('# Hata: Apartman şablonu bulunamadı.');
+      return;
+    }
+    const compiled = compileApartmentBuilding(preset.input);
+    const script = generateBlender53ApartmentScript(compiled);
+    res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="mimarkatalog_apartman_${preset.id}.py"`,
+    );
+    res.send(script);
+  });
+
+  app.post('/api/v1/apartment/validate', (req: Request, res: Response) => {
+    const { input, error } = resolveIncomingApartment(req.body);
+    if (!input || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz apartman JSON.' });
+      return;
+    }
+    const compiled = compileApartmentBuilding(input);
+    res.status(compiled.valid ? 200 : 422).json({
+      valid: compiled.valid,
+      schemaVersion: '2.0',
+      projectName: compiled.projectName,
+      buildingConfiguration: compiled.config.buildingConfiguration,
+      parcelOrder: compiled.config.parcelOrder,
+      lightingMood: compiled.config.lightingMood,
+      autoHealed: compiled.autoHealed,
+      diagnostics: compiled.diagnostics,
+      spatialIntegrity: compiled.spatialIntegrity,
+      metrics: compiled.metrics,
+      levels: compiled.levels,
+      cameras: compiled.cameras,
+      aiFurnishingManifest: compiled.aiFurnishingManifest,
+    });
+  });
+
+  app.post('/api/v1/apartment/compile', (req: Request, res: Response) => {
+    const { input, error } = resolveIncomingApartment(req.body);
+    if (!input || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz apartman JSON.' });
+      return;
+    }
+    const compiled = compileApartmentBuilding(input);
+    if (!compiled.valid) {
+      res.status(422).json({
+        valid: false,
+        error: 'Apartman konfigürasyonunda kritik hata bulundu.',
+        autoHealed: compiled.autoHealed,
+        diagnostics: compiled.diagnostics,
+        spatialIntegrity: compiled.spatialIntegrity,
+        metrics: compiled.metrics,
+      });
+      return;
+    }
+
+    const script = generateBlender53ApartmentScript(compiled);
+    const wantsPython =
+      req.query.format === 'python' ||
+      req.query.format === 'py' ||
+      (req.headers.accept || '').includes('text/x-python');
+
+    if (wantsPython) {
+      res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="mimarkatalog_apartman_${compiled.projectName.toLowerCase()}.py"`,
+      );
+      res.send(script);
+      return;
+    }
+
+    res.json({
+      valid: true,
+      schemaVersion: '2.0',
+      projectName: compiled.projectName,
+      buildingConfiguration: compiled.config.buildingConfiguration,
+      parcelOrder: compiled.config.parcelOrder,
+      lightingMood: compiled.config.lightingMood,
+      autoHealed: compiled.autoHealed,
+      diagnostics: compiled.diagnostics,
+      spatialIntegrity: compiled.spatialIntegrity,
+      metrics: compiled.metrics,
+      levels: compiled.levels,
+      cameras: compiled.cameras,
+      aiFurnishingManifest: compiled.aiFurnishingManifest,
+      blenderScript: script,
+    });
+  });
+
   app.get('/api/v1/manifest.json', (req: Request, res: Response) => {
     const baseUrl = getBaseUrl(req);
     res.json({
       name: 'MimarKatalog',
       locale: 'tr-TR',
-      blenderVersion: '4.x',
+      blenderVersion: '5.3 (Python 3.13 · 4.2+ uyumlu)',
       units: 'metric (meters, Z-up)',
       totalAssets: catalogAssets.length,
       selectedCount: sceneSelection.reduce((acc, s) => acc + s.quantity, 0),
       endpoints: {
+        blenderAddon: `${baseUrl}/api/v1/blender-addon`,
+        apartmentPresets: `${baseUrl}/api/v1/apartment/presets`,
+        apartmentValidate: `${baseUrl}/api/v1/apartment/validate`,
+        apartmentCompile: `${baseUrl}/api/v1/apartment/compile`,
+        floorplanPresets: `${baseUrl}/api/v1/floorplan/presets`,
+        floorplanHeal: `${baseUrl}/api/v1/floorplan/heal`,
+        floorplanValidate: `${baseUrl}/api/v1/floorplan/validate`,
+        floorplanCompile: `${baseUrl}/api/v1/floorplan/compile`,
+        spatialQaBlenderScript: `${baseUrl}/api/v1/spatial-qa/blender-script`,
+        spatialQaRepairPlan: `${baseUrl}/api/v1/spatial-qa/repair-plan`,
         catalog: `${baseUrl}/api/v1/catalog`,
         assetDetail: `${baseUrl}/api/v1/catalog/{id}`,
         assetBlenderScript: `${baseUrl}/api/v1/catalog/{id}/blender-script`,
@@ -857,6 +1442,8 @@ async function createApp() {
         discoverTurkishWeb: `${baseUrl}/api/v1/discover`,
         aiSelectScene: `${baseUrl}/api/v1/ai-select`,
         masterInstructions: `${baseUrl}/api/v1/master-instructions`,
+        systemRegistry: `${baseUrl}/api/v1/system-registry`,
+        systemRegistryMarkdown: `${baseUrl}/api/v1/system-registry.md`,
         llmsTxt: `${baseUrl}/llms.txt`,
       },
       mcpTools: [
@@ -902,6 +1489,41 @@ async function createApp() {
           method: 'GET',
           url: `${baseUrl}/api/v1/selection/blender-script`,
         },
+        {
+          name: 'run_blender_spatial_qa',
+          description:
+            'Blender 5.3 sahnesinde duvara giren mobilyaları, zeminden havada kalan objeleri, kapı açılım engelini, 70 cm altı dar geçişleri ve önü kapanan kameraları denetleyip JSON hata raporu üreten Python betiğini döndürür.',
+          method: 'GET',
+          url: `${baseUrl}/api/v1/spatial-qa/blender-script`,
+          parameters: {
+            minPassageCm: 'Minimum geçiş genişliği (varsayılan 70)',
+            wallToleranceCm: 'Duvar temas toleransı cm (varsayılan 1.5)',
+            floorToleranceCm: 'Zemin temas toleransı cm (varsayılan 1.5)',
+            cameraClearanceCm: 'Kamera ön boşluk eşiği cm (varsayılan 45)',
+            autoFix: 'true ise güvenli Z ve duvar düzeltmelerini otomatik uygular',
+          },
+        },
+        {
+          name: 'compile_floorplan_to_blender_shell',
+          description:
+            'v2.0: Tek/çok katlı (`stories[]`) veya sadece oda listeli (otomatik duvar sentezli) 1:1 cm JSON kat planını alır; oda-bazlı çift yüz duvar kaplaması, konkav L/U oda ve merdiven boşluğu üçgenlemesi, kolon/balkon/merdiven/ışıklı niş/çatı parapeti, 3000K spot & gizli LED, 2mm mimari bevel, fiziksel gökyüzü ve her oda için 2-nokta kameralı Blender 5.3 Python kabuk betiğine derler.',
+          method: 'POST',
+          url: `${baseUrl}/api/v1/floorplan/compile`,
+          parameters: {
+            format: 'json (varsayılan) | python (doğrudan çalıştırılabilir .py betiği)',
+            autoHeal: '1 veya true ise AI yuvarlama sapmalarını, hatalı açıklıkları ve tahmin edilen PBR isimlerini derlemeden önce otomatik onarır',
+          },
+        },
+        {
+          name: 'compile_turkish_apartment_building',
+          description:
+            'Tek apartman stiline göre v2.0 parametrik Türk apartmanı üretir: bodrum+dükkan+normal, bodrum+normal veya yalnızca normal katlar; ayrık/bitişik nizam, 2+1/3+1/4+1 sıfır çakışmalı kat planları, döşeme boşluklu asansör+U-merdiven çekirdeği, geçilebilir iç kapılar + çelik daire kapıları, örnek kat süpürgelik/perde havuzu/LED, opsiyonel Çekme Teras Katı, 4 cephe taş/kompozit derz ritmi, eğimli bodrum otopark rampası + kuranglez, 6 mimari kamera, opsiyonel 8sn video turu ve AI mobilya yerleşim koordinat manifesti (aiFurnishingManifest) üretir.',
+          method: 'POST',
+          url: `${baseUrl}/api/v1/apartment/compile`,
+          parameters: {
+            format: 'json (varsayılan — aiFurnishingManifest + spatialIntegrity + blenderScript) | python (doğrudan çalıştırılabilir .py betiği)',
+          },
+        },
       ],
     });
   });
@@ -937,11 +1559,18 @@ async function createApp() {
       maxWidthCm: maxWidthParam,
     });
 
+    const limitRaw = req.query.limit ? Number(req.query.limit) : undefined;
+    const slicedItems =
+      limitRaw && Number.isFinite(limitRaw) && limitRaw > 0
+        ? items.slice(0, Math.min(2000, Math.floor(limitRaw)))
+        : items;
+
     const baseUrl = getBaseUrl(req);
     res.json({
-      count: items.length,
+      count: slicedItems.length,
+      matchedCount: items.length,
       totalCatalog: catalogAssets.length,
-      items: items.map((item) => ({
+      items: slicedItems.map((item) => ({
         ...item,
         referenceImageUrl: resolveAbsoluteUrl(baseUrl, item.thumbnailUrl),
         model3dUrl: item.modelSource?.gltfUrl
@@ -952,6 +1581,19 @@ async function createApp() {
           blenderScript: `${baseUrl}/api/v1/catalog/${item.id}/blender-script`,
         },
       })),
+    });
+  });
+
+  // Lightweight UI sync endpoint: returns only runtime-added assets, room-render overrides, and library counts
+  // so initial preview load stays <1 KB instead of fetching 10.5 MB of bundled catalog JSON.
+  app.get('/api/v1/catalog/sync', (_req: Request, res: Response) => {
+    const addedAssets = catalogAssets.filter((a) => !INITIAL_ASSET_IDS.has(a.id));
+    res.json({
+      totalCatalog: catalogAssets.length,
+      pbrCount: TURKISH_PBR_MATERIALS.length,
+      hdriCount: TURKISH_ARCH_HDRIS.length,
+      addedAssets,
+      roomRenderOverrides: Object.fromEntries(roomRenderOverrides),
     });
   });
 
@@ -1458,6 +2100,62 @@ ${JSON.stringify(catalogDigest)}`,
     res.send(script);
   });
 
+  // Save calibrated 3D room-stage renders (optimized 800x600 mozjpeg) into public/assets/room-renders/
+  app.post(
+    '/api/v1/batch-render/save',
+    express.json({ limit: '16mb' }),
+    async (req: Request, res: Response) => {
+      try {
+        const assetId = typeof req.body?.assetId === 'string' ? req.body.assetId.trim() : '';
+        const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+
+        if (!/^[a-zA-Z0-9_-]{3,120}$/.test(assetId)) {
+          res.status(400).json({ error: 'Geçersiz assetId formatı.' });
+          return;
+        }
+        const targetAsset = catalogAssets.find((a) => a.id === assetId);
+        if (!targetAsset) {
+          res.status(404).json({ error: `Katalogda varlık bulunamadı: ${assetId}` });
+          return;
+        }
+
+        const match = dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+        if (!match) {
+          res.status(400).json({ error: 'Geçersiz görsel dataUrl formatı.' });
+          return;
+        }
+
+        const rawBuf = Buffer.from(match[2], 'base64');
+        const { default: sharp } = await import('sharp');
+        const optimized = await sharp(rawBuf)
+          .resize(800, 600, { fit: 'cover', kernel: 'lanczos3' })
+          .jpeg({ quality: 86, mozjpeg: true })
+          .toBuffer();
+
+        const outDir = path.resolve(__dirname, 'public', 'assets', 'room-renders');
+        await fs.mkdir(outDir, { recursive: true });
+        const outPath = path.join(outDir, `${assetId}.jpg`);
+        await fs.writeFile(outPath, optimized);
+
+        // Live-update in-memory catalog so immediately refreshing the app shows the new render
+        targetAsset.roomRenderUrl = `/assets/room-renders/${assetId}.jpg`;
+        roomRenderOverrides.set(assetId, targetAsset.roomRenderUrl);
+
+        res.json({
+          ok: true,
+          assetId,
+          url: targetAsset.roomRenderUrl,
+          bytes: optimized.length,
+        });
+      } catch (err) {
+        console.error('batch-render/save error:', err);
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Render kaydedilirken hata oluştu.',
+        });
+      }
+    },
+  );
+
   // Serve generated studio thumbnails & local static assets immediately in both dev and production
   app.use(
     '/assets',
@@ -1475,10 +2173,67 @@ ${JSON.stringify(catalogDigest)}`,
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: !disableHmr,
+        ws: disableHmr ? false : undefined,
+        watch: disableHmr ? null : {},
+      },
       appType: 'spa',
     });
+    if (disableHmr) {
+      app.get('/@vite/client', (_req: Request, res: Response) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(`
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export class ErrorOverlay extends HTMLElement {}
+`);
+      });
+    }
     app.use(vite.middlewares);
   }
 

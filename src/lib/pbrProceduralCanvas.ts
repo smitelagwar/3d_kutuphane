@@ -6,6 +6,11 @@ import type {
 } from './pbrMaterialLibrary';
 import { clampByte, hexToRgb, lerp } from './pbrNoiseMath';
 import {
+  computePeriodicAoRgba,
+  computePeriodicNormalGlRgba,
+  extractGrayscaleHeightFromRgba,
+} from './pbrMapSynthesis';
+import {
   PHASE1_OVERHAULED_ARCHETYPES,
   createPhase1Context,
   evaluatePhase1Pixel,
@@ -28,10 +33,31 @@ export interface ProceduralPbrExportSet {
   normalGlCanvas: HTMLCanvasElement;
   roughnessCanvas: HTMLCanvasElement;
   heightCanvas: HTMLCanvasElement;
+  aoCanvas: HTMLCanvasElement;
+}
+
+export interface ProceduralChannelPreviewSet {
+  diffuseUrl: string;
+  normalGlUrl: string;
+  roughnessUrl: string;
+  heightUrl: string;
+  aoUrl: string;
 }
 
 const swatchCache = new Map<string, string>();
 const modalPreviewCache = new Map<string, string>();
+const channelPreviewCache = new Map<string, ProceduralChannelPreviewSet>();
+
+function rgbaToCanvas(rgba: Uint8ClampedArray, size: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  img.data.set(rgba);
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
 
 /**
  * Synthesizes 100% torus-seamless procedural Albedo + Bump + Roughness canvases.
@@ -195,43 +221,108 @@ export function getProceduralModalPreviewDataUrl(material: PbrMaterialAsset): st
   return swatchDataUrl;
 }
 
+/**
+ * Computes and caches 5 real PBR channel inspection previews (256×256) on demand
+ * for the modal "PBR Kanallar" studio inspector: Diffuse, OpenGL NormalGL, Roughness,
+ * Height/Displacement, and Ambient Occlusion (AO).
+ */
+export function getProceduralChannelPreviewUrls(
+  material: PbrMaterialAsset,
+): ProceduralChannelPreviewSet {
+  const cached = channelPreviewCache.get(material.id);
+  if (cached) return cached;
+  if (typeof document === 'undefined') {
+    return { diffuseUrl: '', normalGlUrl: '', roughnessUrl: '', heightUrl: '', aoUrl: '' };
+  }
+
+  const size = 256;
+  const { albedoCanvas, bumpCanvas, roughnessCanvas } = buildProceduralPbrCanvases(material, size, {
+    skipSwatch: true,
+  });
+  const bData = bumpCanvas.getContext('2d')!.getImageData(0, 0, size, size).data;
+  const heightGray = extractGrayscaleHeightFromRgba(bData, size);
+
+  const normalStrength = Math.max(0.9, material.normalStrength * 3.6);
+  const normalRgba = computePeriodicNormalGlRgba(heightGray, size, normalStrength);
+  const aoRgba = computePeriodicAoRgba(heightGray, size, Math.max(0.85, material.normalStrength * 1.25));
+
+  const normalCanvas = rgbaToCanvas(normalRgba, size);
+  const aoCanvas = rgbaToCanvas(aoRgba, size);
+
+  const result: ProceduralChannelPreviewSet = {
+    diffuseUrl: albedoCanvas.toDataURL('image/jpeg', 0.92),
+    normalGlUrl: normalCanvas.toDataURL('image/jpeg', 0.92),
+    roughnessUrl: roughnessCanvas.toDataURL('image/jpeg', 0.92),
+    heightUrl: bumpCanvas.toDataURL('image/jpeg', 0.92),
+    aoUrl: aoCanvas.toDataURL('image/jpeg', 0.92),
+  };
+  channelPreviewCache.set(material.id, result);
+  return result;
+}
+
+/**
+ * Generates 512×512 seamless Three.js PBR textures for live 3D inspection:
+ * - map (Albedo / Diffuse, sRGB)
+ * - normalMap (True periodic Sobel 3×3 Tangent-Space OpenGL NormalGL, Non-Color)
+ * - roughnessMap (Micro-roughness variation, Non-Color)
+ * - aoMap (Multi-radius cavity Ambient Occlusion bound to UV channel 0, Non-Color)
+ */
 export function createProceduralThreeTextures(
   material: PbrMaterialAsset,
   maxAnisotropy: number,
   uvRepeat = 2,
 ): {
   map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  aoMap: THREE.CanvasTexture;
 } {
-  const { albedoCanvas, bumpCanvas, roughnessCanvas } = buildProceduralPbrCanvases(material, 320, {
+  const size = 512;
+  const { albedoCanvas, bumpCanvas, roughnessCanvas } = buildProceduralPbrCanvases(material, size, {
     skipSwatch: true,
   });
 
-  const configure = (canvas: HTMLCanvasElement, isColor: boolean) => {
+  const bData = bumpCanvas.getContext('2d')!.getImageData(0, 0, size, size).data;
+  const heightGray = extractGrayscaleHeightFromRgba(bData, size);
+  const normalStrength = Math.max(0.75, material.normalStrength * 3.8);
+  const normalCanvas = rgbaToCanvas(
+    computePeriodicNormalGlRgba(heightGray, size, normalStrength),
+    size,
+  );
+  const aoCanvas = rgbaToCanvas(
+    computePeriodicAoRgba(heightGray, size, Math.max(0.8, material.normalStrength * 1.15)),
+    size,
+  );
+
+  const configure = (canvas: HTMLCanvasElement, isColor: boolean, forceUv0 = false) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(uvRepeat, uvRepeat);
     tex.anisotropy = Math.min(8, maxAnisotropy);
     tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    if (forceUv0) {
+      tex.channel = 0;
+    }
     tex.needsUpdate = true;
     return tex;
   };
 
   return {
     map: configure(albedoCanvas, true),
-    bumpMap: configure(bumpCanvas, false),
+    normalMap: configure(normalCanvas, false),
     roughnessMap: configure(roughnessCanvas, false),
+    aoMap: configure(aoCanvas, false, true),
   };
 }
 
 /**
- * Generates high-resolution seamless PBR export maps (1K = 1024px or 2K = 2048px):
+ * Generates high-resolution seamless 5-channel PBR export maps (1K = 1024px or 2K = 2048px):
  * - Diffuse (Albedo PNG, with live Architectural Tint applied)
  * - NormalGL (True Tangent-Space OpenGL Sobel 3x3 Normal Map with periodic seamless wrap)
  * - Roughness (Calibrated with live roughnessMultiplier)
- * - Height / Displacement (Seamless 8-bit bump map)
+ * - Height / Displacement (Seamless 8-bit heightfield)
+ * - Ambient Occlusion (AO — multi-radius periodic cavity occlusion)
  */
 export function buildProceduralExportMaps(
   material: PbrMaterialAsset,
@@ -277,56 +368,28 @@ export function buildProceduralExportMaps(
     rCtx.putImageData(rImg, 0, 0);
   }
 
-  // 3. Compute seamless Tangent-Space OpenGL Normal Map (NormalGL) via periodic Sobel 3x3
+  // 3. Compute seamless Tangent-Space OpenGL Normal Map (NormalGL) & Ambient Occlusion (AO)
   const bCtx = bumpCanvas.getContext('2d')!;
   const bData = bCtx.getImageData(0, 0, size, size).data;
-  const normalGlCanvas = document.createElement('canvas');
-  normalGlCanvas.width = size;
-  normalGlCanvas.height = size;
-  const nCtx = normalGlCanvas.getContext('2d')!;
-  const nImg = nCtx.createImageData(size, size);
+  const heightGray = extractGrayscaleHeightFromRgba(bData, size);
 
-  const strength = Math.max(0.15, material.normalStrength * tuning.normalStrength * 4.5);
-  const sampleH = (px: number, py: number) => {
-    const wx = ((px % size) + size) % size;
-    const wy = ((py % size) + size) % size;
-    return bData[(wy * size + wx) * 4] / 255;
-  };
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const tl = sampleH(x - 1, y - 1);
-      const t = sampleH(x, y - 1);
-      const tr = sampleH(x + 1, y - 1);
-      const l = sampleH(x - 1, y);
-      const r = sampleH(x + 1, y);
-      const bl = sampleH(x - 1, y + 1);
-      const b = sampleH(x, y + 1);
-      const br = sampleH(x + 1, y + 1);
-
-      const dX = tr + 2 * r + br - (tl + 2 * l + bl);
-      const dY = bl + 2 * b + br - (tl + 2 * t + tr);
-
-      // OpenGL tangent-space convention: +X right, +Y up, +Z out
-      const nx = -dX * strength;
-      const ny = dY * strength;
-      const nz = 1.0;
-      const invLen = 1 / Math.hypot(nx, ny, nz);
-
-      const idx = (y * size + x) * 4;
-      nImg.data[idx] = clampByte((nx * invLen * 0.5 + 0.5) * 255);
-      nImg.data[idx + 1] = clampByte((ny * invLen * 0.5 + 0.5) * 255);
-      nImg.data[idx + 2] = clampByte((nz * invLen * 0.5 + 0.5) * 255);
-      nImg.data[idx + 3] = 255;
-    }
-  }
-  nCtx.putImageData(nImg, 0, 0);
+  const resScale = size === 2048 ? 1.25 : 1.0;
+  const strength = Math.max(0.2, material.normalStrength * tuning.normalStrength * 4.5 * resScale);
+  const normalGlCanvas = rgbaToCanvas(
+    computePeriodicNormalGlRgba(heightGray, size, strength),
+    size,
+  );
+  const aoCanvas = rgbaToCanvas(
+    computePeriodicAoRgba(heightGray, size, Math.max(0.85, material.normalStrength * 1.2)),
+    size,
+  );
 
   return {
     diffuseCanvas,
     normalGlCanvas,
     roughnessCanvas: calRoughCanvas,
     heightCanvas: bumpCanvas,
+    aoCanvas,
   };
 }
 
@@ -349,7 +412,7 @@ export function buildProceduralMaterialReadme(
   const tileH = Math.round(material.tileSizeCm.height / tuning.uvScale);
   return [
     '========================================================================',
-    'MimarKatalog — Dikişsiz (Seamless) PBR Doku & Blender 4.x Shader Paketi',
+    'MimarKatalog — Dikişsiz (Seamless) 5-Kanal PBR & Blender 4.x Paketi',
     '========================================================================',
     `Malzeme      : ${material.name}`,
     `Kategori     : ${material.category}`,
@@ -362,15 +425,17 @@ export function buildProceduralMaterialReadme(
     `IOR / Metal  : IOR ${material.ior.toFixed(2)} · Metallic ${material.metalness.toFixed(2)}`,
     `Roughness    : ${Math.min(1, material.roughness * tuning.roughnessMultiplier).toFixed(2)}`,
     '',
-    'PAKET İÇERİĞİ:',
+    'PAKET İÇERİĞİ (5 PBR KANAL + BLENDER 4.x SCRIPT):',
     `  1. ${material.slug}_diff_${resolutionLabel}.png   -> Base Color / Albedo (sRGB)`,
     `  2. ${material.slug}_nor_gl_${resolutionLabel}.png -> Normal Map OpenGL (Non-Color)`,
     `  3. ${material.slug}_rough_${resolutionLabel}.png  -> Roughness Haritası (Non-Color)`,
-    `  4. ${material.slug}_disp_${resolutionLabel}.png   -> Height / Bump Haritası (Non-Color)`,
-    `  5. mimarkatalog_${material.slug}_blender4.py -> Hazır Blender 4.x Cycles/EEVEE Scripti`,
+    `  4. ${material.slug}_disp_${resolutionLabel}.png   -> Height / Displacement Haritası (Non-Color)`,
+    `  5. ${material.slug}_ao_${resolutionLabel}.png     -> Ambient Occlusion / Kavite Gölgesi (Non-Color)`,
+    `  6. mimarkatalog_${material.slug}_blender4.py -> Hazır Blender 4.x Cycles/EEVEE Scripti`,
     '',
     'KULLANIM NOTU (Blender / V-Ray / D5 Render / SketchUp / Corona / Lumion):',
-    '  - Tüm haritalar dikişsiz (tileable) olarak üretilmiştir.',
+    '  - Tüm 5 harita 100% dikişsiz (torus-periodic tileable) olarak üretilmiştir.',
+    '  - Blender .py dosyasını PNG haritalarla aynı klasörde çalıştırırsanız 5 kanal (AO Multiply dahil) otomatik bağlanır.',
     '  - Normal haritası OpenGL (+Y yukarı) formatındadır (Blender & D5 ile doğrudan uyumludur).',
     '  - 3ds Max / DirectX motorlarında Normal haritasının yeşil (G) kanalını ters çevirmeniz yeterlidir.',
     `  - Blender İpucu: ${material.blenderTip}`,

@@ -1,6 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { Check, Copy, Loader2, Sparkles, Terminal } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Blocks, Check, Copy, Download, Loader2, Sparkles, Terminal } from 'lucide-react';
 import type { ArchitecturalAsset, SceneSelectionItem } from '../lib/catalogTypes';
+import { generateBlender53AddonScript } from '../lib/blender53AddonGenerator';
+import { FloorplanShellCompilerPanel } from './FloorplanShellCompilerPanel';
+import { ApartmentBuilderPanel } from './ApartmentBuilderPanel';
+import { SpatialQaPanel } from './SpatialQaPanel';
 
 interface AiBlenderApiViewProps {
   assets: ArchitecturalAsset[];
@@ -38,14 +42,29 @@ export const AiBlenderApiView: React.FC<AiBlenderApiViewProps> = ({
       .catch(() => setManifestJson(''));
   }, [assets.length, selection.length]);
 
+  const addonPython = useMemo(() => generateBlender53AddonScript(origin), [origin]);
+
   const blenderBridgePython = `import urllib.request
 
-# MimarKatalog — Blender 4.x / MCP Sahne Çekici
-# Seçili Türkiye 3D varlıklarını sahneye kurar.
+# MimarKatalog — Blender 5.3 / MCP Sahne Çekici (Python 3.13)
+# Seçili Türkiye 3D varlıklarını 1:1 metrik ölçekle sahneye kurar.
 SCRIPT_URL = "${origin}/api/v1/selection/blender-script"
-code = urllib.request.urlopen(SCRIPT_URL).read().decode("utf-8")
+req = urllib.request.Request(SCRIPT_URL, headers={"User-Agent": "MimarKatalog-Blender/5.3"})
+code = urllib.request.urlopen(req, timeout=25).read().decode("utf-8")
 exec(code, {"__name__": "__main__"})
 `;
+
+  const handleDownloadAddon = () => {
+    const blob = new Blob([addonPython], { type: 'text/x-python;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mimarkatalog_blender53_addon.py';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const handleCopy = async (id: string, text: string) => {
     try {
@@ -94,6 +113,46 @@ exec(code, {"__name__": "__main__"})
   const endpoints = [
     {
       method: 'GET',
+      path: `${origin}/api/v1/blender-addon`,
+      desc: 'Blender 5.3 (Python 3.13) N-Panel eklentisi (.py) — canlı arama, 1:1 GLB içe aktarma, Cycles/AgX ve dahili Spatial QA.',
+    },
+    {
+      method: 'POST',
+      path: `${origin}/api/v1/floorplan/compile`,
+      desc: 'v2.0: Tek/çok katlı (`stories[]`) veya sadece oda listeli JSON kat planını sıfır-Boolean Blender 5.3 yapı kabuğuna (niş, kolon, merdiven, balkon, çatı, 3000K spot+LED, 1:1 UV & 2-nokta kameralar) derler (?format=python&autoHeal=1).',
+    },
+    {
+      method: 'POST',
+      path: `${origin}/api/v1/floorplan/heal`,
+      desc: 'Kusurlu AI JSON kat planındaki köşe sapmalarını, hatalı açıklıkları ve tahmin edilen PBR isimlerini otomatik onarır.',
+    },
+    {
+      method: 'GET',
+      path: `${origin}/api/v1/floorplan/presets`,
+      desc: 'Hazır 4 Türk mimarisi JSON kat planı şablonunu (Salon, 2+1 Daire, Bodrum Villa, Çeşme 2 Katlı Dubleks) ve v2.0 AI şema talimatını döndürür.',
+    },
+    {
+      method: 'POST',
+      path: `${origin}/api/v1/apartment/compile`,
+      desc: 'Tek apartman stiline göre Bodrum+Dükkan+Normal, Bodrum+Normal veya Normal Katlar kurgusunda komple Türk apartmanı Blender 5.3 betiği üretir (?format=python).',
+    },
+    {
+      method: 'GET',
+      path: `${origin}/api/v1/apartment/presets`,
+      desc: 'Hazır 5 tekil Türk apartmanı şablonunu (2+1, 3+1, 4+1) ve parametrik AI JSON şema talimatını döndürür.',
+    },
+    {
+      method: 'GET',
+      path: `${origin}/api/v1/spatial-qa/blender-script`,
+      desc: 'Blender 5.3 Otomatik Mekânsal Denetçi (.py) — duvar girişi, havada kalma, kapı açılımı, <70 cm geçiş ve kamera kontrolü.',
+    },
+    {
+      method: 'POST',
+      path: `${origin}/api/v1/spatial-qa/repair-plan`,
+      desc: 'Blender Spatial QA JSON raporunu alır; tek-tur AI düzeltme promptu ve hazır bpy yama betiği döndürür.',
+    },
+    {
+      method: 'GET',
       path: `${origin}/api/v1/catalog`,
       desc: 'Tüm Türkiye 3D varlıklarını JSON olarak listeler (?q=, ?category=, ?placement= destekler).',
     },
@@ -110,7 +169,7 @@ exec(code, {"__name__": "__main__"})
     {
       method: 'GET',
       path: `${origin}/api/v1/selection/blender-script`,
-      desc: 'Seçili tüm mobilya ve vitrifiyeleri Blender 4.x içine 1:1 metrik kuran Python (bpy) betiği.',
+      desc: 'Seçili tüm mobilya ve vitrifiyeleri Blender 5.3 içine 1:1 metrik kuran Python (bpy) betiği.',
     },
   ];
 
@@ -121,12 +180,86 @@ exec(code, {"__name__": "__main__"})
           id="api-heading"
           className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#111318]"
         >
-          Yapay Zeka & Blender MCP Entegrasyonu
+          Blender 5.3 Eklentisi, Yapay Zeka & MCP Entegrasyonu
         </h1>
         <p className="text-sm text-[#525866] mt-2 leading-relaxed">
-          Bu katalog hem sizin manuel seçiminiz hem de Blender&apos;a bağlı yapay zeka ajanlarının (MCP, Python veya LLM) programatik olarak varlık arayıp sahneye çekebilmesi için yapılandırılmıştır.
+          Tüm Python betikleri ve yerel N-Panel eklentisi Blender 5.3 (Python 3.13, Slotted Actions, MULTIPLE_SCATTERING fiziksel gökyüzü, 1:1 metrik otomatik ölçekleme) ve 4.2+ sürümleriyle tam uyumlu olarak üretilir.
         </p>
       </div>
+
+      {/* Section 0: Native Blender 5.3 N-Panel Add-on */}
+      <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="flex items-center gap-2">
+              <Blocks className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-[#111318]">
+                MimarKatalog — Blender 5.3 N-Panel Eklentisi (.py)
+              </h2>
+            </div>
+            <p className="text-xs text-[#525866] leading-relaxed">
+              Blender 5.3 içinde doğrudan <code className="font-mono text-[#111318]">View3D &gt; N-Panel &gt; MimarKatalog</code> sekmesini açar. Sıfır harici kütüphane (pure Python 3.13 stdlib) ile tarayıcıdan dosya indirmeden canlı model arayın, 1:1 metrik GLB çekin, Web Sahne listenizi senkronize edin ve tek tıkla Cycles GPU + AgX + 24mm 2-nokta kamera kurun.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadAddon}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E40AF] hover:bg-[#1E3A8A] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              <span>Blender 5.3 Eklentisini İndir (.py)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCopy('addon', addonPython)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-[#111318] bg-[#F1F3F6] hover:bg-[#E4E7EC] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedTarget === 'addon' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                  <span>Kopyalandı</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Kodu Kopyala</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-[#F0F2F5] text-xs">
+          <div className="space-y-1">
+            <p className="font-semibold text-[#111318]">1. Tek Dosya Kurulum</p>
+            <p className="text-[#525866] leading-relaxed">
+              Blender 5.3 &gt; <strong className="text-[#111318]">Edit &gt; Preferences &gt; Add-ons &gt; Install from Disk</strong> ile <code className="font-mono text-[#111318]">mimarkatalog_blender53_addon.py</code> dosyasını seçip etkinleştirin.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-[#111318]">2. Canlı Arama & 1:1 Zemin Hizalama</p>
+            <p className="text-[#525866] leading-relaxed">
+              3D Viewport’ta <strong className="text-[#111318]">N</strong> tuşuna basın. Seçtiğiniz her GLB modeli otomatik 1:1 santimetre sınır kutusuna ölçeklenir ve Z=0 zemine veya duvar/tavan kotuna oturur.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-[#111318]">3. Tek Tık Mimari Stüdyo</p>
+            <p className="text-[#525866] leading-relaxed">
+              Cycles GPU (OptiX/CUDA/HIP/Metal), AgX renk yönetimi, Blender 5.3 <code className="font-mono text-[#111318]">MULTIPLE_SCATTERING</code> fiziksel gökyüzü ve 24mm 2-nokta Shift-Lens kamerayı anında kurar.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Section 0.4: JSON Floor Plan -> 3D Architectural Shell Compiler */}
+      <FloorplanShellCompilerPanel origin={origin} />
+
+      {/* Section 0.45: Single Turkish Apartment Building Generator */}
+      <ApartmentBuilderPanel origin={origin} />
+
+      {/* Section 0.5: Blender 5.3 Spatial QA Validator */}
+      <SpatialQaPanel origin={origin} />
 
       {/* Section 1: Natural Language Turkish AI Scene Selector */}
       <div className="bg-white border border-[#E4E7EC] rounded-xl p-6">
@@ -223,7 +356,7 @@ exec(code, {"__name__": "__main__"})
             <div className="flex items-center gap-2">
               <Terminal className="w-4 h-4 text-[#111318]" aria-hidden="true" />
               <h2 className="text-base font-semibold text-[#111318]">
-                Blender 4.x Tek Satır Sahne Çekici
+                Blender 5.3 Tek Satır Sahne Çekici
               </h2>
             </div>
             <button

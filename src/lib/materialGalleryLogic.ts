@@ -577,7 +577,7 @@ export interface BlenderPbrPackageSpec {
   zipFilename: string;
   blenderScript: string;
   mapChannels: Array<{
-    key: 'diff' | 'nor_gl' | 'rough' | 'disp';
+    key: 'diff' | 'nor_gl' | 'rough' | 'disp' | 'ao';
     label: string;
     colorSpace: 'sRGB' | 'Non-Color';
     externalUrl?: string;
@@ -606,36 +606,46 @@ export function buildBlenderPbrPackageSpec(
 
   const proceduralResLabel = resolution === '1k' ? '1k' : '2k';
 
+  const mapChannels: BlenderPbrPackageSpec['mapChannels'] = [
+    {
+      key: 'diff',
+      label: 'Diffuse / Base Color',
+      colorSpace: 'sRGB',
+      externalUrl: polyUrls?.diffuseUrl,
+    },
+    {
+      key: 'nor_gl',
+      label: 'NormalGL (OpenGL)',
+      colorSpace: 'Non-Color',
+      externalUrl: polyUrls?.normalGlUrl,
+    },
+    {
+      key: 'rough',
+      label: 'Roughness',
+      colorSpace: 'Non-Color',
+      externalUrl: polyUrls?.roughnessUrl,
+    },
+    {
+      key: 'disp',
+      label: 'Displacement / Height',
+      colorSpace: 'Non-Color',
+      externalUrl: polyUrls?.displacementUrl,
+    },
+  ];
+
+  if (isProcedural) {
+    mapChannels.push({
+      key: 'ao',
+      label: 'Ambient Occlusion (AO)',
+      colorSpace: 'Non-Color',
+    });
+  }
+
   return {
     scriptFilename: `mimarkatalog_pbr_${material.slug}_${resolution}.py`,
     zipFilename: `mimarkatalog_${material.slug}_${proceduralResLabel}_pbr.zip`,
     blenderScript: generateBlenderPbrShaderScript(material, tuning),
-    mapChannels: [
-      {
-        key: 'diff',
-        label: 'Diffuse / Base Color',
-        colorSpace: 'sRGB',
-        externalUrl: polyUrls?.diffuseUrl,
-      },
-      {
-        key: 'nor_gl',
-        label: 'NormalGL (OpenGL)',
-        colorSpace: 'Non-Color',
-        externalUrl: polyUrls?.normalGlUrl,
-      },
-      {
-        key: 'rough',
-        label: 'Roughness',
-        colorSpace: 'Non-Color',
-        externalUrl: polyUrls?.roughnessUrl,
-      },
-      {
-        key: 'disp',
-        label: 'Displacement / Height',
-        colorSpace: 'Non-Color',
-        externalUrl: polyUrls?.displacementUrl,
-      },
-    ],
+    mapChannels,
     tileDimensionLabel: `${material.tileSizeCm.width}×${material.tileSizeCm.height} cm`,
     isProcedural,
   };

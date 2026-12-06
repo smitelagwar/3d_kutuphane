@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Grid2x2,
   Image as ImageIcon,
+  Layers,
   Plus,
   X,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
   buildProceduralExportMaps,
   buildProceduralMaterialReadme,
   canvasToPngBytes,
+  getProceduralChannelPreviewUrls,
   getProceduralModalPreviewDataUrl,
 } from '../lib/pbrProceduralCanvas';
 import { buildZipArchive, utf8ToBytes } from '../lib/zipBuilder';
@@ -41,7 +43,8 @@ interface MaterialBlenderExportModalProps {
   onToast: (message: string) => void;
 }
 
-type ModalPreviewMode = 'tiled-2x2' | 'single' | '3d';
+type ModalPreviewMode = 'tiled-2x2' | 'single' | 'channels' | '3d';
+type InspectChannelKey = 'diff' | 'nor_gl' | 'rough' | 'disp' | 'ao';
 
 const CC0_RESOLUTIONS: PbrResolution[] = ['1k', '2k', '4k'];
 
@@ -87,6 +90,8 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
   const [copied, setCopied] = useState(false);
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [previewImgFailed, setPreviewImgFailed] = useState(false);
+  const [fourthSlotMode, setFourthSlotMode] = useState<'ao' | 'disp'>('ao');
+  const [zoomedChannel, setZoomedChannel] = useState<InspectChannelKey | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -132,19 +137,46 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
     return getProceduralModalPreviewDataUrl(material);
   }, [material]);
 
+  const channelPreviewCards = useMemo(() => {
+    if (previewMode !== 'channels') return [];
+    if (material.sourceKind === 'polyhaven-cc0' && material.polyHaven) {
+      const urls = resolvePolyHavenMapUrls(material.polyHaven, '1k');
+      return [
+        { key: 'diff' as const, title: 'Diffuse / Albedo', badge: 'sRGB', url: urls.diffuseUrl },
+        { key: 'nor_gl' as const, title: 'NormalGL (OpenGL)', badge: 'Non-Color', url: urls.normalGlUrl },
+        { key: 'rough' as const, title: 'Roughness', badge: 'Non-Color', url: urls.roughnessUrl },
+        { key: 'disp' as const, title: 'Displacement', badge: 'Non-Color', url: urls.displacementUrl },
+      ];
+    }
+    const maps = getProceduralChannelPreviewUrls(material);
+    return [
+      { key: 'diff' as const, title: 'Diffuse / Albedo', badge: 'sRGB', url: maps.diffuseUrl },
+      { key: 'nor_gl' as const, title: 'NormalGL (OpenGL)', badge: 'Non-Color', url: maps.normalGlUrl },
+      { key: 'rough' as const, title: 'Roughness', badge: 'Non-Color', url: maps.roughnessUrl },
+      fourthSlotMode === 'ao'
+        ? { key: 'ao' as const, title: 'Ambient Occlusion', badge: 'Non-Color', url: maps.aoUrl }
+        : { key: 'disp' as const, title: 'Height / Disp.', badge: 'Non-Color', url: maps.heightUrl },
+    ];
+  }, [material, previewMode, fourthSlotMode]);
+
+  const activeZoomCard = useMemo(
+    () => (zoomedChannel ? channelPreviewCards.find((c) => c.key === zoomedChannel) ?? null : null),
+    [zoomedChannel, channelPreviewCards],
+  );
+
   const surfaceLabel = getPrimarySurfaceLabel(material);
   const proceduralPixelSize: 1024 | 2048 = effectiveRes === '1k' ? 1024 : 2048;
 
   const handleDownloadBlenderScript = () => {
     downloadTextFile(pkgSpec.scriptFilename, pkgSpec.blenderScript);
-    onToast(`"${material.name}" Blender 4.x PBR scripti indirildi.`);
+    onToast(`"${material.name}" Blender 5.3 PBR scripti indirildi.`);
   };
 
   const handleCopyScript = async () => {
     try {
       await navigator.clipboard.writeText(pkgSpec.blenderScript);
       setCopied(true);
-      onToast('Blender 4.x Principled BSDF Python kodu kopyalandı.');
+      onToast('Blender 5.3 Principled BSDF Python kodu kopyalandı.');
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       onToast('Pano erişimi engellendi; doğrudan .py dosyasını indirebilirsiniz.');
@@ -152,7 +184,7 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
   };
 
   const handleDownloadProceduralChannel = async (
-    channel: 'diff' | 'nor_gl' | 'rough' | 'disp',
+    channel: InspectChannelKey,
     label: string,
   ) => {
     if (!pkgSpec.isProcedural || exportingKey) return;
@@ -165,6 +197,7 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
         nor_gl: maps.normalGlCanvas,
         rough: maps.roughnessCanvas,
         disp: maps.heightCanvas,
+        ao: maps.aoCanvas,
       };
       const resLabel = proceduralPixelSize === 2048 ? '2k' : '1k';
       const bytes = await canvasToPngBytes(canvasByChannel[channel]);
@@ -184,11 +217,12 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
     try {
       const resLabel = proceduralPixelSize === 2048 ? '2k' : '1k';
       const maps = buildProceduralExportMaps(material, proceduralPixelSize, previewTuning);
-      const [diffBytes, norBytes, roughBytes, dispBytes] = await Promise.all([
+      const [diffBytes, norBytes, roughBytes, dispBytes, aoBytes] = await Promise.all([
         canvasToPngBytes(maps.diffuseCanvas),
         canvasToPngBytes(maps.normalGlCanvas),
         canvasToPngBytes(maps.roughnessCanvas),
         canvasToPngBytes(maps.heightCanvas),
+        canvasToPngBytes(maps.aoCanvas),
       ]);
       const readme = buildProceduralMaterialReadme(material, resLabel, previewTuning);
       const zipBytes = buildZipArchive([
@@ -196,6 +230,7 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
         { filename: `${material.slug}_nor_gl_${resLabel}.png`, data: norBytes },
         { filename: `${material.slug}_rough_${resLabel}.png`, data: roughBytes },
         { filename: `${material.slug}_disp_${resLabel}.png`, data: dispBytes },
+        { filename: `${material.slug}_ao_${resLabel}.png`, data: aoBytes },
         {
           filename: pkgSpec.scriptFilename,
           data: utf8ToBytes(pkgSpec.blenderScript),
@@ -203,7 +238,7 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
         { filename: 'OKU_BENDEN.txt', data: utf8ToBytes(readme) },
       ]);
       downloadBinaryFile(pkgSpec.zipFilename, zipBytes, 'application/zip');
-      onToast(`"${material.name}" 4'lü PBR PNG + Blender .py (.zip) indirildi.`);
+      onToast(`"${material.name}" 5'li PBR PNG (AO dahil) + Blender .py (.zip) indirildi.`);
     } catch {
       onToast('PBR .zip paketi oluşturulurken bir hata oluştu.');
     } finally {
@@ -264,7 +299,7 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
           <div className="lg:col-span-6 p-5 bg-[#FAFAFA] border-b lg:border-b-0 lg:border-r border-[#E5E7EB] flex flex-col justify-between gap-4">
             <div className="space-y-3">
               {/* Preview Mode Segmented Switcher */}
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
                   role="group"
                   aria-label="Doku önizleme modu"
@@ -272,7 +307,10 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
                 >
                   <button
                     type="button"
-                    onClick={() => setPreviewMode('tiled-2x2')}
+                    onClick={() => {
+                      setPreviewMode('tiled-2x2');
+                      setZoomedChannel(null);
+                    }}
                     aria-pressed={previewMode === 'tiled-2x2'}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
                       previewMode === 'tiled-2x2'
@@ -281,11 +319,14 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
                     }`}
                   >
                     <Grid2x2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>2×2 Dikişsiz</span>
+                    <span>2×2</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPreviewMode('single')}
+                    onClick={() => {
+                      setPreviewMode('single');
+                      setZoomedChannel(null);
+                    }}
                     aria-pressed={previewMode === 'single'}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
                       previewMode === 'single'
@@ -294,11 +335,30 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
                     }`}
                   >
                     <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Tekil Karo</span>
+                    <span>Tekil</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPreviewMode('3d')}
+                    onClick={() => {
+                      setPreviewMode('channels');
+                      setZoomedChannel(null);
+                    }}
+                    aria-pressed={previewMode === 'channels'}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                      previewMode === 'channels'
+                        ? 'bg-[#09090B] text-white'
+                        : 'text-[#52525B] hover:text-[#09090B]'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>PBR Kanallar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewMode('3d');
+                      setZoomedChannel(null);
+                    }}
                     aria-pressed={previewMode === '3d'}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
                       previewMode === '3d'
@@ -312,7 +372,7 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
                 </div>
 
                 <span className="text-[11px] font-mono tabular-nums text-[#52525B] whitespace-nowrap">
-                  {pkgSpec.tileDimensionLabel} · 1:1 Metrik
+                  {pkgSpec.tileDimensionLabel} · 1:1
                 </span>
               </div>
 
@@ -320,6 +380,96 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
               {previewMode === '3d' ? (
                 <div className="min-h-[340px]">
                   <ThreePbrMaterialViewport material={material} tuning={previewTuning} />
+                </div>
+              ) : previewMode === 'channels' ? (
+                <div
+                  data-testid="pbr-channel-inspector"
+                  className="aspect-square w-full rounded-lg border border-[#E5E7EB] bg-[#F4F4F5] p-2 flex flex-col gap-2"
+                >
+                  {activeZoomCard ? (
+                    <div className="relative flex-1 rounded-md overflow-hidden border border-[#E5E7EB] bg-white">
+                      <img
+                        src={activeZoomCard.url}
+                        alt={`${material.name} ${activeZoomCard.title} kanal haritası`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-[#09090B] bg-white/95 px-2 py-1 rounded border border-[#E5E7EB]">
+                          {activeZoomCard.title} ·{' '}
+                          <span className="font-mono text-[#52525B]">{activeZoomCard.badge}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setZoomedChannel(null)}
+                          className="text-[11px] font-medium text-white bg-[#09090B]/90 hover:bg-[#09090B] px-2.5 py-1 rounded cursor-pointer"
+                        >
+                          4 Kanala Dön
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 grid-rows-2 gap-2 flex-1 min-h-0">
+                      {channelPreviewCards.map((card, idx) => (
+                        <div
+                          key={card.key}
+                          className="relative rounded-md overflow-hidden border border-[#E5E7EB] bg-white group"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setZoomedChannel(card.key)}
+                            aria-label={`${card.title} haritasını büyüt`}
+                            className="w-full h-full block cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#2563EB]"
+                          >
+                            <img
+                              src={card.url}
+                              alt={`${material.name} ${card.title}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-2 py-1.5 flex items-end justify-between gap-1">
+                            <span className="text-[11px] font-medium text-white leading-tight truncate">
+                              {card.title}
+                            </span>
+                            <span className="text-[10px] font-mono text-white/85 shrink-0">
+                              {card.badge}
+                            </span>
+                          </div>
+
+                          {pkgSpec.isProcedural && idx === 3 && (
+                            <div className="absolute top-1.5 right-1.5 inline-flex bg-white/95 border border-[#E5E7EB] rounded p-0.5 text-[10px] font-mono">
+                              <button
+                                type="button"
+                                onClick={() => setFourthSlotMode('ao')}
+                                aria-pressed={fourthSlotMode === 'ao'}
+                                className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                                  fourthSlotMode === 'ao'
+                                    ? 'bg-[#09090B] text-white'
+                                    : 'text-[#52525B] hover:text-[#09090B]'
+                                }`}
+                              >
+                                AO
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setFourthSlotMode('disp')}
+                                aria-pressed={fourthSlotMode === 'disp'}
+                                className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                                  fourthSlotMode === 'disp'
+                                    ? 'bg-[#09090B] text-white'
+                                    : 'text-[#52525B] hover:text-[#09090B]'
+                                }`}
+                              >
+                                Height
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="relative aspect-square w-full rounded-lg overflow-hidden border border-[#E5E7EB] bg-[#F4F4F5]">
@@ -419,7 +569,7 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
                   </div>
                   <div className="text-[11px] text-[#71717A]">
                     {pkgSpec.isProcedural
-                      ? 'Dikişsiz 4 kanal PNG harita + Principled BSDF .py'
+                      ? 'Dikişsiz 5 kanal PNG (AO dahil) + Principled BSDF .py'
                       : 'Poly Haven 4 kanal CC0 PBR haritaları + otomatik Blender .py'}
                   </div>
                 </div>
@@ -463,8 +613,8 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
                       <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>
                         {exportingKey === 'zip'
-                          ? '4 Kanal PNG & Blender .py Hazırlanıyor…'
-                          : `4’lü PBR Doku Seti + Blender .py İndir (${effectiveRes.toUpperCase()} .zip)`}
+                          ? '5 Kanal PNG & Blender .py Hazırlanıyor…'
+                          : `5’li PBR Doku Seti + Blender .py İndir (${effectiveRes.toUpperCase()} .zip)`}
                       </span>
                     </button>
 
@@ -528,7 +678,7 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
                     >
                       <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>
-                        Blender 4.x PBR Malzeme (.py) İndir ({effectiveRes.toUpperCase()} CC0)
+                        Blender 5.3 PBR Malzeme (.py) İndir ({effectiveRes.toUpperCase()} CC0)
                       </span>
                     </button>
 
@@ -645,9 +795,9 @@ export const MaterialBlenderExportModal: React.FC<MaterialBlenderExportModalProp
                 </label>
               </div>
 
-              {/* Concise Blender 4.x Import Steps */}
+              {/* Concise Blender 5.3 Import Steps */}
               <div className="bg-[#FAFAFA] border border-[#E5E7EB] rounded-lg p-3 text-[11px] text-[#52525B] space-y-1">
-                <div className="font-semibold text-[#09090B]">Blender 4.x’e Nasıl Aktarılır?</div>
+                <div className="font-semibold text-[#09090B]">Blender 5.3’e Nasıl Aktarılır?</div>
                 <p className="leading-relaxed">
                   1. Blender’da <strong>Scripting</strong> sekmesini açıp indirilen{' '}
                   <span className="font-mono text-[#09090B]">.py</span> dosyasını çalıştırın (Run

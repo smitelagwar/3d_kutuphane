@@ -618,16 +618,32 @@ export function generateBlenderHdriLightingScript(
     ? `    # Blender 4.x Fiziksel Nishita Gökyüzü (Gerçek Güneş & Atmosfer)
     sky = nodes.new("ShaderNodeTexSky")
     sky.location = (-340, 120)
-    sky.sky_type = "NISHITA"
-    sky.sun_disc = True
-    sky.sun_size = math.radians(0.545)
-    sky.sun_intensity = 1.0
-    sky.sun_elevation = ${elevRad}
-    sky.sun_rotation = ${rotRad}
-    sky.altitude = 120.0
-    sky.air_density = ${config.nishitaAirDensity.toFixed(2)}
-    sky.dust_density = 1.0
-    sky.ozone_density = 1.2
+    # Blender 5.0–5.3: Çoklu saçılımlı fiziksel atmosfer (MULTIPLE_SCATTERING) + 4.x geriye dönük uyum
+    _sky_enum = {item.identifier for item in sky.bl_rna.properties["sky_type"].enum_items}
+    if "MULTIPLE_SCATTERING" in _sky_enum:
+        sky.sky_type = "MULTIPLE_SCATTERING"
+    elif "SINGLE_SCATTERING" in _sky_enum:
+        sky.sky_type = "SINGLE_SCATTERING"
+    elif "NISHITA" in _sky_enum:
+        sky.sky_type = "NISHITA"
+    if hasattr(sky, "sun_disc"):
+        sky.sun_disc = True
+    if hasattr(sky, "sun_size"):
+        sky.sun_size = math.radians(0.545)
+    if hasattr(sky, "sun_intensity"):
+        sky.sun_intensity = 1.0
+    if hasattr(sky, "sun_elevation"):
+        sky.sun_elevation = ${elevRad}
+    if hasattr(sky, "sun_rotation"):
+        sky.sun_rotation = ${rotRad}
+    if hasattr(sky, "altitude"):
+        sky.altitude = 120.0
+    if hasattr(sky, "air_density"):
+        sky.air_density = ${config.nishitaAirDensity.toFixed(2)}
+    if hasattr(sky, "dust_density"):
+        sky.dust_density = 1.0
+    if hasattr(sky, "ozone_density"):
+        sky.ozone_density = 1.2
 
     bg = nodes.new("ShaderNodeBackground")
     bg.location = (60, 120)
@@ -640,7 +656,7 @@ export function generateBlenderHdriLightingScript(
     hdri_path = os.path.join(hdri_dir, hdri_file)
     if not os.path.exists(hdri_path):
         print(f"[MimarKatalog] HDRI indiriliyor: {hdri_file} ...")
-        req = urllib.request.Request(hdri_url, headers={"User-Agent": "MimarKatalog-Blender/4.0"})
+        req = urllib.request.Request(hdri_url, headers={"User-Agent": "MimarKatalog-Blender/5.3"})
         with urllib.request.urlopen(req, timeout=60) as resp, open(hdri_path, "wb") as fp:
             fp.write(resp.read())
 
@@ -697,10 +713,7 @@ export function generateBlenderHdriLightingScript(
     cam_obj.keyframe_insert(data_path="location", frame=1)
     cam_obj.location = (0.0, -4.6, 1.62)
     cam_obj.keyframe_insert(data_path="location", frame=${config.videoFrames})
-    if cam_obj.animation_data and cam_obj.animation_data.action:
-        for fc in cam_obj.animation_data.action.fcurves:
-            for kp in fc.keyframe_points:
-                kp.interpolation = "BEZIER"`
+    _smooth_action_bezier(cam_obj.animation_data)`
         : `    # Villa Dış Cephe Sinematik Yörünge Turu (Orbit Video — ${config.videoFrames} kare @ 30fps)
     scene.frame_start = 1
     scene.frame_end = ${config.videoFrames}
@@ -717,22 +730,82 @@ export function generateBlenderHdriLightingScript(
     pivot.keyframe_insert(data_path="rotation_euler", frame=1)
     pivot.rotation_euler = (0.0, 0.0, math.radians(28.0))
     pivot.keyframe_insert(data_path="rotation_euler", frame=${config.videoFrames})
-    if pivot.animation_data and pivot.animation_data.action:
-        for fc in pivot.animation_data.action.fcurves:
-            for kp in fc.keyframe_points:
-                kp.interpolation = "BEZIER"`;
+    _smooth_action_bezier(pivot.animation_data)`;
 
   return `# ==============================================================================
-# MimarKatalog — Türk Mimarisi HDRI Işık, Kamera & Video Stüdyo Scripti (Blender 4.x)
-# Atmosfer  : ${config.useNishitaPhysicalSky ? 'Blender 4.x Fiziksel Nishita Gökyüzü' : `${hdri.name} (${config.resolution.toUpperCase()} .${config.format.toUpperCase()})`}
+# MimarKatalog — Türk Mimarisi HDRI Işık, Kamera & Video Stüdyo Scripti (Blender 5.3)
+# Uyumluluk : Blender 5.0–5.3+ (Python 3.13 · Slotted Actions · 4.2+ Geriye Uyumlu)
+# Atmosfer  : ${config.useNishitaPhysicalSky ? 'Blender 5.3 Fiziksel Atmosfer (Multiple Scattering / Nishita)' : `${hdri.name} (${config.resolution.toUpperCase()} .${config.format.toUpperCase()})`}
 # Kamera    : ${config.lensMm}mm 2-Nokta Perspektif · ${dims.label}
-# Renk      : ${config.agxLook} · Cycles OpenImageDenoise
+# Renk      : ${config.agxLook} · Cycles GPU + OpenImageDenoise
 # ==============================================================================
 import math
 import os
 import tempfile
 import urllib.request
 import bpy
+
+def _ensure_world_node_tree(world):
+    """Blender 5.0+ dünyalarda node_tree varsayılan açıktır; world.use_nodes kaldırılmıştır."""
+    if bpy.app.version < (5, 0, 0) and hasattr(world, "use_nodes"):
+        world.use_nodes = True
+    return world.node_tree
+
+def _iter_action_fcurves(anim_data):
+    """Blender 5.0–5.3 Slotted Actions (anim_utils.action_get_channelbag_for_slot + channelbags) + 4.x uyumlu F-Curve gezgini."""
+    if not anim_data or not anim_data.action:
+        return
+    action = anim_data.action
+    slot = getattr(anim_data, "action_slot", None)
+    if slot is not None:
+        try:
+            from bpy_extras import anim_utils
+            cbag = anim_utils.action_get_channelbag_for_slot(action, slot)
+            if cbag is not None:
+                for fc in getattr(cbag, "fcurves", ()):
+                    yield fc
+                return
+        except Exception:
+            pass
+    if hasattr(action, "layers") and len(action.layers) > 0:
+        for layer in action.layers:
+            for strip in getattr(layer, "strips", ()):
+                for bag in getattr(strip, "channelbags", ()):
+                    for fc in getattr(bag, "fcurves", ()):
+                        yield fc
+    elif hasattr(action, "fcurves"):
+        for fc in action.fcurves:
+            yield fc
+
+def _smooth_action_bezier(anim_data):
+    for fc in _iter_action_fcurves(anim_data):
+        for kp in fc.keyframe_points:
+            kp.interpolation = "BEZIER"
+        if hasattr(fc, "update"):
+            fc.update()
+
+def _enable_best_cycles_gpu(scene):
+    """Cycles GPU (OPTIX / CUDA / HIP / METAL / ONEAPI) varsa otomatik etkinleştirir."""
+    try:
+        prefs = bpy.context.preferences.addons.get("cycles")
+        if not prefs:
+            return
+        cprefs = prefs.preferences
+        for backend in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
+            try:
+                cprefs.compute_device_type = backend
+                cprefs.get_devices()
+                gpu_devices = [d for d in cprefs.devices if d.type == backend]
+                if gpu_devices:
+                    for dev in cprefs.devices:
+                        dev.use = dev.type == backend
+                    scene.cycles.device = "GPU"
+                    print(f"[MimarKatalog] Cycles GPU etkinleştirildi: {backend}")
+                    return
+            except Exception:
+                continue
+    except Exception:
+        pass
 
 def setup_world_lighting():
     scene = bpy.context.scene
@@ -742,8 +815,7 @@ def setup_world_lighting():
 
     world = scene.world or bpy.data.worlds.new("MimarKatalog_World")
     scene.world = world
-    world.use_nodes = True
-    nt = world.node_tree
+    nt = _ensure_world_node_tree(world)
     nodes = nt.nodes
     links = nt.links
     nodes.clear()
@@ -755,7 +827,11 @@ ${worldSetupCode}
 
 def setup_render_and_camera():
     scene = bpy.context.scene
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = 1.0
     scene.render.engine = "CYCLES"
+    _enable_best_cycles_gpu(scene)
+
     scene.cycles.use_denoising = ${config.enableDenoise ? 'True' : 'False'}
     if hasattr(scene.cycles, "denoiser"):
         try:
@@ -768,7 +844,7 @@ def setup_render_and_camera():
     scene.render.resolution_percentage = 100
     scene.render.film_transparent = ${config.cameraVisibleBackground ? 'False' : 'True'}
 
-    # AgX Sinematik Renk Yönetimi
+    # AgX Sinematik Renk Yönetimi (Blender 5.3)
     try:
         scene.view_settings.view_transform = "AgX"
         scene.view_settings.look = "${config.agxLook}"
@@ -793,7 +869,7 @@ ${animCode}
 def main():
     setup_world_lighting()
     setup_render_and_camera()
-    print("[MimarKatalog] HDRI ışık, AgX renk yönetimi ve mimari kamera hazır!")
+    print("[MimarKatalog] Blender 5.3 HDRI ışık, AgX renk yönetimi ve mimari kamera hazır!")
 
 if __name__ == "__main__":
     main()

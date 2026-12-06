@@ -23,7 +23,7 @@ import type {
   SourceFilter,
 } from '../lib/catalogTypes';
 import { PLACEMENT_LABELS } from '../lib/catalogData';
-import { formatDimensionsText } from '../lib/catalogLogic';
+import { formatDimensionsText, orderCatalogForShowcase } from '../lib/catalogLogic';
 import {
   clampCardDragOffsetPx,
   isHorizontalSwipeGesture,
@@ -474,68 +474,11 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
   const taxonomyTree = useMemo(() => buildTaxonomyTree(allAssets), [allAssets]);
 
-  // Balanced round-robin showcase for default unfiltered overview & Banyo overview
-  const orderedAssets = useMemo(() => {
-    if (filters.sortBy && filters.sortBy !== 'featured') return assets;
-    if (filters.query.trim()) return assets;
-
-    const isBanyoOverview =
-      filters.category === 'Banyo' &&
-      (!filters.productGroup || filters.productGroup === 'all') &&
-      (!filters.subCategory || filters.subCategory === 'Tümü');
-
-    const isAllOverview =
-      filters.category === 'Tümü' &&
-      (!filters.productGroup || filters.productGroup === 'all') &&
-      (!filters.source || filters.source === 'all') &&
-      filters.placement === 'all';
-
-    if (!isBanyoOverview && !isAllOverview) return assets;
-
-    // Interleave across product groups so the architect sees diverse ready-made models immediately
-    const buckets = new Map<string, ArchitecturalAsset[]>();
-    const groupKeys: string[] = [];
-    const prioritized = [...assets].sort((a, b) => {
-      const rank = (x: ArchitecturalAsset) =>
-        x.sourceOrigin === 'room-scene'
-          ? 0
-          : x.sourceOrigin === 'interior-ready' || x.sourceOrigin === 'bath-ready'
-            ? 1
-            : x.sourceOrigin === 'abo-modern'
-              ? 2
-              : x.sourceOrigin === 'polyhaven-cc0'
-                ? 3
-                : 4;
-      return rank(a) - rank(b);
-    });
-
-    for (const item of prioritized) {
-      const key = classifyAssetGroup(item).id;
-      let list = buckets.get(key);
-      if (!list) {
-        list = [];
-        buckets.set(key, list);
-        groupKeys.push(key);
-      }
-      list.push(item);
-    }
-
-    const interleaved: ArchitecturalAsset[] = [];
-    let round = 0;
-    let added = true;
-    while (added) {
-      added = false;
-      for (const k of groupKeys) {
-        const list = buckets.get(k)!;
-        if (round < list.length) {
-          interleaved.push(list[round]);
-          added = true;
-        }
-      }
-      round += 1;
-    }
-    return interleaved;
-  }, [assets, filters]);
+  // Photorealistic room renders lead first across overview, category, and search views
+  const orderedAssets = useMemo(
+    () => orderCatalogForShowcase(assets, filters),
+    [assets, filters],
+  );
 
   const visibleAssets = useMemo(
     () => orderedAssets.slice(0, visibleCount),
