@@ -30,6 +30,7 @@ import { buildComposedRoomBom } from '../lib/composedRoomLogic';
 import { classifyAssetGroup, getSimilarAssets } from '../lib/taxonomy';
 import { CatalogCardMediaStage } from './CatalogSection';
 import { PinchZoomPortal } from './PinchZoomPortal';
+import { generateSingleAssetThreeSnippet } from '../lib/threeSdkGenerator';
 import { ThreeAssetViewport } from './ThreeAssetViewport';
 
 interface StudioInspectorViewProps {
@@ -59,7 +60,7 @@ export const StudioInspectorView: React.FC<StudioInspectorViewProps> = ({
   >({});
   const [patternByAsset, setPatternByAsset] = useState<Record<string, PatternId>>({});
   const [activeTab, setActiveTab] = useState<InspectorTab>('specs');
-  const [codeFormat, setCodeFormat] = useState<'python' | 'json'>('python');
+  const [codeFormat, setCodeFormat] = useState<'python' | 'threejs' | 'json'>('python');
   const [copiedKey, setCopiedKey] = useState<string>('');
   const [refPinching, setRefPinching] = useState(false);
   const refPlateRef = useRef<HTMLDivElement | null>(null);
@@ -89,11 +90,7 @@ export const StudioInspectorView: React.FC<StudioInspectorViewProps> = ({
   const referenceImageAbsUrl = activeAsset.thumbnailUrl.startsWith('http')
     ? activeAsset.thumbnailUrl
     : `${originUrl}${activeAsset.thumbnailUrl}`;
-  const model3dAbsUrl = activeAsset.modelSource?.gltfUrl
-    ? activeAsset.modelSource.gltfUrl.startsWith('http')
-      ? activeAsset.modelSource.gltfUrl
-      : `${originUrl}${activeAsset.modelSource.gltfUrl}`
-    : null;
+  const model3dAbsUrl = `${originUrl}/api/v1/catalog/${activeAsset.id}/model.glb`;
 
   const catalogById = useMemo(
     () => new Map<string, ArchitecturalAsset>(assets.map((a) => [a.id, a])),
@@ -112,6 +109,11 @@ export const StudioInspectorView: React.FC<StudioInspectorViewProps> = ({
     activeCustomFinish,
     activePattern.id,
     catalogById,
+  );
+  const threeJsSnippet = generateSingleAssetThreeSnippet(
+    activeAsset,
+    originUrl,
+    activeFinish.id,
   );
 
   const dynamicRenderPrompt = `${activeAsset.modelingSpec.aiRenderPrompt} Selected finish: "${activeFinish.label}" (${activeFinish.primaryHex}), surface weave/pattern: "${activePattern.label}".`;
@@ -640,6 +642,17 @@ export const StudioInspectorView: React.FC<StudioInspectorViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setCodeFormat('threejs')}
+                      className={`h-6 px-2 text-[11px] font-medium rounded cursor-pointer ${
+                        codeFormat === 'threejs'
+                          ? 'bg-white text-[#09090B] shadow-xs'
+                          : 'text-[#71717A]'
+                      }`}
+                    >
+                      Three.js
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setCodeFormat('json')}
                       className={`h-6 px-2 text-[11px] font-medium rounded cursor-pointer ${
                         codeFormat === 'json'
@@ -657,7 +670,11 @@ export const StudioInspectorView: React.FC<StudioInspectorViewProps> = ({
                       onClick={() =>
                         handleCopyText(
                           codeFormat,
-                          codeFormat === 'python' ? pythonScript : aiJsonPayload,
+                          codeFormat === 'python'
+                            ? pythonScript
+                            : codeFormat === 'threejs'
+                              ? threeJsSnippet
+                              : aiJsonPayload,
                         )
                       }
                       className="inline-flex items-center gap-1 h-6 px-2 text-[11px] font-medium text-[#18181B] bg-[#F4F4F5] hover:bg-[#E4E4E7] rounded cursor-pointer"
@@ -679,11 +696,27 @@ export const StudioInspectorView: React.FC<StudioInspectorViewProps> = ({
                         <span>.py</span>
                       </button>
                     )}
+                    {codeFormat === 'threejs' && (
+                      <a
+                        href={`${originUrl}/api/v1/catalog/${activeAsset.id}/model.glb?finish=${encodeURIComponent(activeFinish.id)}`}
+                        download={`${activeAsset.slug}.glb`}
+                        className="inline-flex items-center gap-1 h-6 px-2 text-[11px] font-medium text-white bg-[#111318] hover:bg-[#272B36] rounded"
+                      >
+                        <Download className="w-3 h-3" aria-hidden="true" />
+                        <span>.glb</span>
+                      </a>
+                    )}
                   </div>
                 </div>
 
                 <pre className="flex-1 text-[11px] font-mono leading-relaxed bg-[#111318] text-[#E4E4E7] p-3 rounded-md overflow-auto max-h-[540px]">
-                  <code>{codeFormat === 'python' ? pythonScript : aiJsonPayload}</code>
+                  <code>
+                    {codeFormat === 'python'
+                      ? pythonScript
+                      : codeFormat === 'threejs'
+                        ? threeJsSnippet
+                        : aiJsonPayload}
+                  </code>
                 </pre>
               </div>
             )}

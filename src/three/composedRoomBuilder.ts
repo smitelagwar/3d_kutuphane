@@ -19,6 +19,13 @@ export interface ComposedRoomBuildOptions {
   maxAnisotropy: number;
   wireframe: boolean;
   pattern: PatternVariant;
+  /**
+   * How to handle external GLB child assets:
+   * - 'load' (default, browser): fetch & hydrate real external GLBs
+   * - 'anchors' (headless GLB export): place named metric architectural volumes
+   * - 'skip' (SDK shell-only export): omit external children so Three.js SDK hydrates real GLBs
+   */
+  externalMode?: 'load' | 'anchors' | 'skip';
   onProgress?: (loadedCount: number, totalCount: number) => void;
   onPartialUpdate?: () => void;
 }
@@ -3696,67 +3703,114 @@ export async function buildComposedRoomScene(
   options.onProgress?.(completed, total);
   options.onPartialUpdate?.();
 
-  // Deduplicate & load external GLB assets with bounded concurrency (4 at a time)
-  const runJob = async (job: { placement: (typeof spec.placements)[number]; subAsset: ArchitecturalAsset }) => {
-    if (signal?.aborted) return;
-    const { placement, subAsset } = job;
-    try {
+  const externalMode = options.externalMode ?? 'load';
+
+  if (externalMode === 'anchors') {
+    for (const job of externalJobs) {
+      const { placement, subAsset } = job;
       const targetFinishId = placement.finishId ?? subAsset.defaultFinishId;
       const subFinish =
         subAsset.finishes.find((f) => f.id === targetFinishId) ??
         subAsset.finishes.find((f) => f.id === subAsset.defaultFinishId) ??
         subAsset.finishes[0];
-      const subPattern =
-        subAsset.patterns.find((p) => p.id === subAsset.defaultPatternId) ?? subAsset.patterns[0];
-
-      const built = await loadExternalArchitecturalModel(
-        subAsset,
-        subFinish,
-        subPattern,
-        {
-          isSoftwareGl: options.isSoftwareGl,
-          maxAnisotropy: options.maxAnisotropy,
-          wireframe: options.wireframe,
-        },
-        signal,
+      const w = Math.max(0.08, (subAsset.dimensionsCm.width / 100) * (placement.scaleOverride ?? 1));
+      const h = Math.max(0.04, (subAsset.dimensionsCm.height / 100) * (placement.scaleOverride ?? 1));
+      const d = Math.max(0.08, (subAsset.dimensionsCm.depth / 100) * (placement.scaleOverride ?? 1));
+      const anchorGroup = new THREE.Group();
+      anchorGroup.name = `ExternalSlot__${placement.assetId}`;
+      anchorGroup.userData = {
+        externalAssetId: placement.assetId,
+        roleLabel: placement.roleLabel,
+        finishId: subFinish?.id ?? subAsset.defaultFinishId,
+        dimensionsCm: subAsset.dimensionsCm,
+      };
+      const boxMesh = new THREE.Mesh(
+        regStyleGeo(new THREE.BoxGeometry(w, h, d)),
+        regStyleMat(
+          new THREE.MeshStandardMaterial({
+            color: subFinish?.primaryHex ?? '#D8D1C7',
+            roughness: Math.min(0.95, Math.max(0.15, subFinish?.roughness ?? 0.65)),
+            metalness: Math.min(1, Math.max(0, subFinish?.metalness ?? 0.05)),
+          }),
+        ),
       );
-
-      if (signal?.aborted) {
-        built.dispose();
-        return;
-      }
-
-      subDisposers.push(built.dispose);
-
-      const holder = new THREE.Group();
-      holder.name = `${placement.assetId}_${placement.roleLabel}`;
-      holder.add(built.group);
-
-      const scale = placement.scaleOverride ?? 1;
-      if (scale !== 1) holder.scale.setScalar(scale);
-      holder.rotation.y = THREE.MathUtils.degToRad(placement.rotYDeg);
-
-      holder.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(holder);
-      const yOffset = Number.isFinite(box.min.y) ? placement.yCm / 100 - box.min.y : placement.yCm / 100;
-      holder.position.set(placement.xCm / 100, yOffset, placement.zCm / 100);
-      furnitureGroup.add(holder);
-      addFurnitureGroundingAndStyling(holder, placement, subAsset);
-    } catch {
-      // Graceful resilience: if one CDN asset is slow/offline, keep the rest of the room crisp
-    } finally {
+      boxMesh.name = `${placement.assetId}_Volume`;
+      boxMesh.position.y = h / 2;
+      anchorGroup.add(boxMesh);
+      anchorGroup.rotation.y = THREE.MathUtils.degToRad(placement.rotYDeg);
+      anchorGroup.position.set(placement.xCm / 100, placement.yCm / 100, placement.zCm / 100);
+      furnitureGroup.add(anchorGroup);
       completed += 1;
-      if (!signal?.aborted) {
-        options.onProgress?.(completed, total);
-        options.onPartialUpdate?.();
-      }
     }
-  };
+    options.onProgress?.(completed, total);
+    options.onPartialUpdate?.();
+  } else if (externalMode === 'skip') {
+    completed = total;
+    options.onProgress?.(completed, total);
+    options.onPartialUpdate?.();
+  } else {
+    // Deduplicate & load external GLB assets with bounded concurrency (4 at a time)
+    const runJob = async (job: { placement: (typeof spec.placements)[number]; subAsset: ArchitecturalAsset }) => {
+      if (signal?.aborted) return;
+      const { placement, subAsset } = job;
+      try {
+        const targetFinishId = placement.finishId ?? subAsset.defaultFinishId;
+        const subFinish =
+          subAsset.finishes.find((f) => f.id === targetFinishId) ??
+          subAsset.finishes.find((f) => f.id === subAsset.defaultFinishId) ??
+          subAsset.finishes[0];
+        const subPattern =
+          subAsset.patterns.find((p) => p.id === subAsset.defaultPatternId) ?? subAsset.patterns[0];
 
-  const concurrency = 4;
-  for (let i = 0; i < externalJobs.length; i += concurrency) {
-    if (signal?.aborted) break;
-    await Promise.all(externalJobs.slice(i, i + concurrency).map(runJob));
+        const built = await loadExternalArchitecturalModel(
+          subAsset,
+          subFinish,
+          subPattern,
+          {
+            isSoftwareGl: options.isSoftwareGl,
+            maxAnisotropy: options.maxAnisotropy,
+            wireframe: options.wireframe,
+          },
+          signal,
+        );
+
+        if (signal?.aborted) {
+          built.dispose();
+          return;
+        }
+
+        subDisposers.push(built.dispose);
+
+        const holder = new THREE.Group();
+        holder.name = `${placement.assetId}_${placement.roleLabel}`;
+        holder.add(built.group);
+
+        const scale = placement.scaleOverride ?? 1;
+        if (scale !== 1) holder.scale.setScalar(scale);
+        holder.rotation.y = THREE.MathUtils.degToRad(placement.rotYDeg);
+
+        holder.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(holder);
+        const yOffset = Number.isFinite(box.min.y) ? placement.yCm / 100 - box.min.y : placement.yCm / 100;
+        holder.position.set(placement.xCm / 100, yOffset, placement.zCm / 100);
+        furnitureGroup.add(holder);
+        addFurnitureGroundingAndStyling(holder, placement, subAsset);
+      } catch {
+        // Graceful resilience: if one CDN asset is slow/offline, keep the rest of the room crisp
+      } finally {
+        completed += 1;
+        if (!signal?.aborted) {
+          options.onProgress?.(completed, total);
+          options.onPartialUpdate?.();
+        }
+      }
+    };
+
+    const concurrency = 4;
+    for (let i = 0; i < externalJobs.length; i += concurrency) {
+      if (signal?.aborted) break;
+      await Promise.all(externalJobs.slice(i, i + concurrency).map(runJob));
+    }
   }
 
   const applyTheme = (nextFinish: MaterialFinish, nextWireframe: boolean) => {

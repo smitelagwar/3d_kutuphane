@@ -226,6 +226,43 @@ export const SYSTEM_CAPABILITIES: SystemFeatureCapability[] = [
     ],
   },
   {
+    id: 'threejs-plug-and-play-engine',
+    group: 'ai-blender',
+    title: 'Three.js Plug-and-Play AI Motoru & Evrensel .GLB Servisi (1.006/1.006)',
+    audience: 'Özellikle AI / MCP',
+    summary:
+      'Herhangi bir Three.js yapay zekâ ajanının sıfır token israfıyla ve tek satır kodla katalogdaki TÜM 1.006 modeli (119 Türk CAD ve 65 komple oda dâhil), 206 PBR malzemeyi, 24 HDRI gökyüzünü, Kat Planı kabuğunu ve Çok Katlı Apartman v2.0 binasını 1:1 metrik Y-up .GLB olarak sahnesine eklemesini sağlar.',
+    details: [
+      '`GET /api/v1/three/sdk.mjs` (ve `sdk.ts`): Sıfır harici bağımlılıklı tak-çalıştır ESM SDK; çağıranın kendi `{ THREE, GLTFLoader, HDRLoader/RGBELoader, RoomEnvironment }` örneğini kullanarak `loadAsset`, `loadSelection`, `loadMaterial`, `applyHdri`, `buildFloorplan`, `buildApartment` ve `clearCache` fonksiyonlarını sunar. Paylaşımlı önbellek korumalı `dispose()`, 404 üretmeyen Türkçe bulanık (fuzzy) arama ve hem `group` hem `object` dönüş takma adlarıyla çalışır.',
+      '`GET /api/v1/catalog/:id/model.glb`: Katalogdaki 1.006/1.006 varlığın tamamı için (178 Amazon ABO CORS proxy, 130 Poly Haven tek-dosya binary `.glb` paketleyici, 507 HF, 7 Khronos + sunucuda gerçek PNG dokularla binary `.glb`’ye derlenen 119 Türk CAD ve 65 komple oda) doğrudan HTTP 200, `CORS=*`, stüdyo duvarı temizlenmiş, 1:1 metrik ve Y-up hizalı binary `.GLB` servisi.',
+      '206 PBR malzeme (`GET /api/v1/materials/:id/three-material` — 120 Poly Haven CC0 harita + 86 Türk prosedürel CanvasTexture sentezi) ve 24 HDRI (`GET /api/v1/hdris/:id/three-lighting` — PMREM + ACES + güneş/hemisphere rig + RoomEnvironment fallback).',
+      'Kat Planı Kabuğu (`POST /api/v1/floorplan/three-glb` — varsayılan `autoHeal=true` + `/presets/:id/model.glb`) ve Çok Katlı Türk Apartmanı v2.0 (`POST /api/v1/apartment/three-glb` & `/presets/:id/model.glb`) doğrudan Three.js Y-up binary `.glb` ve Y-up mobilya koordinat manifesti olarak üretilir.',
+    ],
+    keyFiles: [
+      'src/lib/serverThreeGlbExporter.ts',
+      'src/lib/threeArchitecturalGlb.ts',
+      'src/lib/threeSdkGenerator.ts',
+      'src/lib/threeMetadata.ts',
+      'src/lib/threeJsIntegration.test.ts',
+      'server.ts',
+    ],
+    endpoints: [
+      'GET /api/v1/three/sdk.mjs',
+      'GET /api/v1/three/sdk.ts',
+      'GET /api/v1/three/ai-prompt',
+      'GET /api/v1/catalog/:id/model.glb',
+      'GET /api/v1/polyhaven/:id/model.glb',
+      'GET /api/v1/catalog/:id/three-snippet',
+      'GET /api/v1/selection/three-scene',
+      'GET /api/v1/materials/:id/three-material',
+      'GET /api/v1/hdris/:id/three-lighting',
+      'POST /api/v1/floorplan/three-glb',
+      'GET /api/v1/floorplan/presets/:id/model.glb',
+      'POST /api/v1/apartment/three-glb',
+      'GET /api/v1/apartment/presets/:id/model.glb',
+    ],
+  },
+  {
     id: 'floorplan-shell-compiler',
     group: 'ai-blender',
     title: 'JSON Kat Planı → 3D Yapı Kabuğu Derleyicisi v2.0 (Çok Katlı · Zero-Boolean · Blender 5.3)',
@@ -352,6 +389,7 @@ export const SYSTEM_CAPABILITIES: SystemFeatureCapability[] = [
     ],
     endpoints: [
       'GET /api/v1/polyhaven/search',
+      'GET /api/v1/polyhaven/:id/model.glb',
       'GET /api/v1/polyhaven/:id/model.gltf',
       'GET /api/v1/abo/glb/:dir/:filename',
       'GET /api/v1/hf/glb/:repo/:id',
@@ -411,6 +449,60 @@ export const SYSTEM_API_ROUTES: ApiRouteDoc[] = [
     path: '/api/v1/catalog',
     purpose: '1.006 3D varlığı Türkçe arama, kategori, alt grup, yerleşim, kaynak ve genişlik ile filtreler',
     aiUsage: 'Oda veya bina kurarken uygun 1:1 metrik varlık ID’si ve GLB URL’si bulma',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/three/sdk.mjs',
+    purpose: 'Sıfır bağımlılıklı Three.js Plug-and-Play ESM SDK (`sdk.ts` TypeScript kopyası + `/api/v1/three/ai-prompt`)',
+    aiUsage: 'Three.js yapay zekâ ajanının tek importla tüm 1.006 modeli, 206 PBR’yi, 24 HDRI’yi, kat planını ve apartmanı 1 satırda yüklemesi',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/catalog/:id/model.glb',
+    purpose: 'Katalogdaki 1.006/1.006 varlık (Poly Haven tek-dosya GLB + ABO CORS proxy + gerçek PNG dokulu 119 Türk CAD ve 65 komple oda) için doğrudan HTTP 200, CORS=*, 1:1 metrik Y-up binary `.glb`',
+    aiUsage: 'Herhangi bir modeli doğrudan `GLTFLoader` veya `mk.loadAsset()` ile sahneye ekleme (`?finish=&shellOnly=1`)',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/polyhaven/:id/model.glb',
+    purpose: 'Poly Haven 3D modellerini tüm harici `.bin` ve dokularıyla birlikte tek-dosya self-contained binary `.glb` olarak disk önbellekli ve CORS=* servis eder',
+    aiUsage: 'Three.js ve dış AI ajanları için kırık harici referanssız Poly Haven binary GLB indirme',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/catalog/:id/three-snippet',
+    purpose: 'Tekil varlık için kopyala-yapıştır Three.js ESM kodu',
+    aiUsage: 'Tek ürün entegrasyonu',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/selection/three-scene',
+    purpose: 'Aktif sahne seçimini Three.js ESM kodu veya `?format=json` Y-up koordinat listesi olarak döndürür',
+    aiUsage: 'Seçili tüm varlıkları tek çağrıyla Three.js sahnesine aktarma',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/materials/:id/three-material',
+    purpose: '206 PBR malzeme için Three.js fiziksel parametreler, CC0 harita URL’leri ve prosedürel CanvasTexture tarifi',
+    aiUsage: '`mk.loadMaterial()` veya doğrudan `MeshPhysicalMaterial` kurulumu',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/hdris/:id/three-lighting',
+    purpose: '24 HDRI atmosferi için `.hdr`/`.exr` URL’leri, ACES pozlama ve güneş/hemisphere ışık rig koordinatları',
+    aiUsage: '`mk.applyHdri(scene, renderer, id)` ile fotogerçekçi Three.js ışıklandırma',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/floorplan/three-glb',
+    purpose: 'JSON kat planını doğrudan Y-up Three.js binary `.glb` yapı kabuğuna derler (+ `GET /api/v1/floorplan/presets/:id/model.glb` & `/three-scene`)',
+    aiUsage: 'Three.js sahnesine sıfır-Boolean mimari oda/kat kabuğu ekleme',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/apartment/three-glb',
+    purpose: 'Çok Katlı Türk Apartmanı v2.0 JSON’unu doğrudan Y-up Three.js binary `.glb` binasına derler (+ `GET /api/v1/apartment/presets/:id/model.glb` & `/three-scene`)',
+    aiUsage: 'Three.js sahnesine komple çok katlı Türk apartmanı ve Y-up mobilya koordinat manifesti aktarma',
   },
   {
     method: 'GET',
@@ -605,6 +697,11 @@ export const CODEBASE_MODULE_MAP: CodebaseModuleDoc[] = [
     editCaution: 'Shader düğümlerinde Blender 5.3 Principled BSDF girdi adları (`Coat Weight`, `Specular IOR Level`, `Emission Strength`) korunmalıdır.',
   },
   {
+    path: 'src/lib/serverThreeGlbExporter.ts, threeArchitecturalGlb.ts, threeSdkGenerator.ts & threeMetadata.ts',
+    role: 'Three.js çift motorlu sunucu `.glb` ihracatçısı (119 Türk CAD + 65 komple oda + Kat Planı + Apartman v2.0 Y-up `.glb`), 206 PBR & 24 HDRI Three.js tarifleri ve sıfır bağımlılıklı `sdk.mjs` üreticisi.',
+    editCaution: 'Tarayıcı bileşenleri Node-only `serverThreeGlbExporter.ts` yerine yalnızca saf `threeMetadata.ts` ve `threeSdkGenerator.ts` dosyalarını import etmelidir; değişiklikler `threeJsIntegration.test.ts` ile doğrulanmalıdır.',
+  },
+  {
     path: 'src/lib/systemKnowledgeRegistry.ts & SYSTEM_KNOWLEDGE_BASE.json',
     role: 'Sürekli güncellenen Sistem Hafızası veri modeli, canlı sayaç hesaplayıcı, Markdown devir paketi üreticisi ve kalıcı değişiklik günlüğü.',
     editCaution: 'Projeye özellik eklendiğinde, değiştirildiğinde veya kaldırıldığında bu iki dosya mutlaka güncellenmelidir.',
@@ -633,6 +730,25 @@ export const DEFAULT_PERSISTENT_KNOWLEDGE_STORE: PersistentKnowledgeStore = {
   lastUpdatedAt: '2026-12-05T03:35:00Z',
   maintenanceProtocolVersion: '1.0',
   entries: [
+    {
+      id: 'kb-threejs-dual-engine',
+      date: '2026-12-14',
+      status: 'updated',
+      scope: 'api-mcp',
+      title: 'Three.js Plug-and-Play AI SDK & 1.006/1.006 Evrensel .GLB Motoru (Sertleştirilmiş v1.1)',
+      summary:
+        'MimarKatalog Blender 5.3 + Three.js çift motorlu çalışır ve tüm 5 sağlayıcıda (178 ABO CORS proxy, 130 Poly Haven tek-dosya binary GLB paketleyici, 507 HF, 7 Khronos, 184 gerçek PNG dokulu & stüdyo duvarından arındırılmış Türk CAD/Komple Oda) doğrudan HTTP 200, CORS=* ve geçerli glTF 2.0 binary `.glb` garanti eder; SDK paylaşımlı önbellek korumalı `dispose()`, `clearCache()`, sıfır-404 Türkçe bulanık arama ve varsayılan `autoHeal` ile sertleştirilmiştir.',
+      aiNotes:
+        'Three.js yapay zekâ ajanları önce `GET /api/v1/three/sdk.mjs` (veya `/api/v1/three/ai-prompt`) kullanmalı; doğrudan binary GLB için `GET /api/v1/catalog/:id/model.glb`, `GET /api/v1/polyhaven/:id/model.glb`, `POST /api/v1/floorplan/three-glb` ve `POST /api/v1/apartment/three-glb` uçları 100% CORS=* ile hazırdır.',
+      affectedFiles: [
+        'src/lib/serverThreeGlbExporter.ts',
+        'src/lib/threeArchitecturalGlb.ts',
+        'src/lib/threeSdkGenerator.ts',
+        'src/lib/threeMetadata.ts',
+        'src/lib/threeJsIntegration.test.ts',
+        'server.ts',
+      ],
+    },
     {
       id: 'kb-living-registry',
       date: '2026-12-05',

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Blocks, Check, Copy, Download, Loader2, Sparkles, Terminal } from 'lucide-react';
+import { Blocks, Box, Check, Copy, Download, Loader2, Sparkles, Terminal } from 'lucide-react';
 import type { ArchitecturalAsset, SceneSelectionItem } from '../lib/catalogTypes';
 import { generateBlender53AddonScript } from '../lib/blender53AddonGenerator';
+import { generateThreeJsAiMasterPrompt } from '../lib/threeSdkGenerator';
 import { FloorplanShellCompilerPanel } from './FloorplanShellCompilerPanel';
 import { ApartmentBuilderPanel } from './ApartmentBuilderPanel';
 import { SpatialQaPanel } from './SpatialQaPanel';
@@ -43,6 +44,25 @@ export const AiBlenderApiView: React.FC<AiBlenderApiViewProps> = ({
   }, [assets.length, selection.length]);
 
   const addonPython = useMemo(() => generateBlender53AddonScript(origin), [origin]);
+  const threeJsMasterPrompt = useMemo(() => generateThreeJsAiMasterPrompt(origin), [origin]);
+
+  const threeJsQuickSnippet = `import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createMimarKatalogThree } from '${origin}/api/v1/three/sdk.mjs';
+
+const mk = createMimarKatalogThree({ THREE, GLTFLoader, RGBELoader, RoomEnvironment });
+
+// 1.006 modelden herhangi biri (1:1 metre + otomatik zemin/duvar/tavan hizalı .GLB)
+const { group } = await mk.loadAsset('tr-banyo-asma-klozet', { position: [0, 0.4, 0] });
+scene.add(group);
+
+// 206 PBR malzeme · 24 HDRI · Kat Planı · Çok Katlı Apartman (.GLB)
+const mat = await mk.loadMaterial('tr-proc-denizli-damarli-traverten', { repeat: [2, 2] });
+await mk.applyHdri(scene, renderer, 'hdri-kloofendal-48d-puresky', { addSunRig: true });
+const { group: apt } = await mk.buildApartment('bagdat-caddesi-bodrum-dukkan-3plus1');
+scene.add(apt);`;
 
   const blenderBridgePython = `import urllib.request
 
@@ -113,6 +133,36 @@ exec(code, {"__name__": "__main__"})
   const endpoints = [
     {
       method: 'GET',
+      path: `${origin}/api/v1/three/sdk.mjs`,
+      desc: 'Three.js Plug-and-Play ESM SDK — 1.006 .GLB model, 206 PBR malzeme, 24 HDRI, Kat Planı ve Apartman v2.0 tek satırda yükleme (sıfır bağımlılık).',
+    },
+    {
+      method: 'GET',
+      path: `${origin}/api/v1/catalog/{id}/model.glb`,
+      desc: 'Katalogdaki TÜM 1.006 varlık (harici GLB + 119 Türk CAD + 65 komple oda) için garantili, CORS açık, 1:1 metrik binary .GLB uç noktası.',
+    },
+    {
+      method: 'GET',
+      path: `${origin}/api/v1/materials/{id}/three-material`,
+      desc: '206 PBR malzeme (120 Poly Haven CC0 + 86 Türk prosedürel CanvasTexture) için Three.js malzeme tarifi ve doku URL’leri.',
+    },
+    {
+      method: 'GET',
+      path: `${origin}/api/v1/hdris/{id}/three-lighting`,
+      desc: '24 HDRI gökyüzü için PMREM, ACES pozlama ve güneş/hemisphere ışık koordinatları.',
+    },
+    {
+      method: 'POST',
+      path: `${origin}/api/v1/floorplan/three-glb`,
+      desc: 'JSON kat planını doğrudan Y-up Three.js binary .GLB yapı kabuğuna derler (ayrıca GET /presets/{id}/model.glb).',
+    },
+    {
+      method: 'POST',
+      path: `${origin}/api/v1/apartment/three-glb`,
+      desc: 'Çok Katlı Türk Apartmanı v2.0 JSON’unu doğrudan Y-up Three.js binary .GLB binasına derler (ayrıca GET /presets/{id}/model.glb).',
+    },
+    {
+      method: 'GET',
       path: `${origin}/api/v1/blender-addon`,
       desc: 'Blender 5.3 (Python 3.13) N-Panel eklentisi (.py) — canlı arama, 1:1 GLB içe aktarma, Cycles/AgX ve dahili Spatial QA.',
     },
@@ -180,10 +230,10 @@ exec(code, {"__name__": "__main__"})
           id="api-heading"
           className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#111318]"
         >
-          Blender 5.3 Eklentisi, Yapay Zeka & MCP Entegrasyonu
+          Blender 5.3 + Three.js Çift Motorlu AI & MCP Entegrasyonu
         </h1>
         <p className="text-sm text-[#525866] mt-2 leading-relaxed">
-          Tüm Python betikleri ve yerel N-Panel eklentisi Blender 5.3 (Python 3.13, Slotted Actions, MULTIPLE_SCATTERING fiziksel gökyüzü, 1:1 metrik otomatik ölçekleme) ve 4.2+ sürümleriyle tam uyumlu olarak üretilir.
+          Katalogdaki tüm 1.006 3D varlık, 206 PBR malzeme, 24 HDRI, Kat Planı Derleyicisi ve Çok Katlı Türk Apartmanı hem <strong className="text-[#111318]">Blender 5.3 (Python 3.13 · Z-up)</strong> hem de <strong className="text-[#111318]">Three.js (.GLB · Plug-and-Play ESM SDK · Y-up)</strong> için tam kalitede ve sıfır eforla servis edilir.
         </p>
       </div>
 
@@ -247,6 +297,95 @@ exec(code, {"__name__": "__main__"})
             <p className="font-semibold text-[#111318]">3. Tek Tık Mimari Stüdyo</p>
             <p className="text-[#525866] leading-relaxed">
               Cycles GPU (OptiX/CUDA/HIP/Metal), AgX renk yönetimi, Blender 5.3 <code className="font-mono text-[#111318]">MULTIPLE_SCATTERING</code> fiziksel gökyüzü ve 24mm 2-nokta Shift-Lens kamerayı anında kurar.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Section 0.2: Three.js Plug-and-Play AI SDK */}
+      <div
+        data-testid="threejs-sdk-card"
+        className="bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="flex items-center gap-2">
+              <Box className="w-4 h-4 text-[#1E40AF]" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-[#111318]">
+                Three.js Plug-and-Play AI SDK (1.006/1.006 .GLB · Sıfır Token İsrafı)
+              </h2>
+            </div>
+            <p className="text-xs text-[#525866] leading-relaxed">
+              Herhangi bir Three.js yapay zekâ ajanı tek bir ESM importu ile katalogdaki tüm 1.006 modeli (119 Türk CAD ve 65 komple oda dâhil), 206 PBR malzemeyi, 24 HDRI gökyüzünü, Kat Planı kabuğunu ve Çok Katlı Apartman binasını otomatik 1:1 metrik ölçek ve Y=0 zemin oturtmayla 1 satırda sahneye ekler.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleCopy('three-prompt', threeJsMasterPrompt)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#111318] hover:bg-[#272B36] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedTarget === 'three-prompt' ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                  <span>AI Talimatı Kopyalandı</span>
+                </>
+              ) : (
+                <>
+                  <Terminal className="w-4 h-4" aria-hidden="true" />
+                  <span>Three.js AI Talimatını Kopyala</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCopy('three-snippet', threeJsQuickSnippet)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-[#111318] bg-[#F1F3F6] hover:bg-[#E4E7EC] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedTarget === 'three-snippet' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                  <span>Kopyalandı</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>SDK Kodunu Kopyala</span>
+                </>
+              )}
+            </button>
+            <a
+              href="/api/v1/three/sdk.mjs"
+              download="mimarkatalog-three-sdk.mjs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-[#1E40AF] bg-[#EEF2FF] hover:bg-[#E0E7FF] rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>sdk.mjs İndir</span>
+            </a>
+          </div>
+        </div>
+
+        <pre className="text-[11px] font-mono leading-relaxed bg-[#111318] text-[#E4E7EC] p-4 rounded-lg overflow-x-auto">
+          <code>{threeJsQuickSnippet}</code>
+        </pre>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-[#F0F2F5] text-xs">
+          <div className="space-y-1">
+            <p className="font-semibold text-[#111318]">Garantili 1.006/1.006 .GLB</p>
+            <p className="text-[#525866] leading-relaxed">
+              Her ürün (119 Türk CAD ve 65 komple oda dâhil) <code className="font-mono text-[#111318]">/api/v1/catalog/:id/model.glb</code> adresinden CORS açık, 1:1 metre ve zemin/duvar/tavan hizalı binary .GLB olarak döner.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-[#111318]">206 PBR + 24 HDRI Otomatik</p>
+            <p className="text-[#525866] leading-relaxed">
+              120 Poly Haven CC0 haritası + 86 Türk prosedürel CanvasTexture malzeme ve PMREM + ACES + güneş ışık kurulumu tek fonksiyonla uygulanır.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-[#111318]">Kat Planı & Apartman .GLB</p>
+            <p className="text-[#525866] leading-relaxed">
+              Blender Z-up kat planı ve apartman binaları sunucuda otomatik Three.js Y-up .GLB’ye ve Y-up oda koordinat manifestine çevrilir.
             </p>
           </div>
         </div>

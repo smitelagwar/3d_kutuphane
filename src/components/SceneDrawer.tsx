@@ -7,6 +7,7 @@ import {
   resolveFinish,
 } from '../lib/catalogLogic';
 import { generateBlender53AddonScript } from '../lib/blender53AddonGenerator';
+import { generateSelectionThreeScenePayload } from '../lib/threeSdkGenerator';
 
 interface SceneDrawerProps {
   open: boolean;
@@ -26,6 +27,7 @@ export const SceneDrawer: React.FC<SceneDrawerProps> = ({
   onClearAll,
 }) => {
   const [copiedPy, setCopiedPy] = useState(false);
+  const [copiedThree, setCopiedThree] = useState(false);
 
   if (!open) return null;
 
@@ -34,6 +36,17 @@ export const SceneDrawer: React.FC<SceneDrawerProps> = ({
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
   const batchPython = generateBatchSceneScript(items, origin);
+  const threeScenePayload = generateSelectionThreeScenePayload(items, origin);
+
+  const handleCopyThree = async () => {
+    try {
+      await navigator.clipboard.writeText(threeScenePayload.esmCode);
+      setCopiedThree(true);
+      setTimeout(() => setCopiedThree(false), 1800);
+    } catch {
+      // Clipboard blocked
+    }
+  };
 
   const handleDownloadBatchPy = () => {
     const blob = new Blob([batchPython], { type: 'text/x-python;charset=utf-8' });
@@ -234,11 +247,11 @@ export const SceneDrawer: React.FC<SceneDrawerProps> = ({
               <Download className="w-4 h-4" aria-hidden="true" />
               <span>Toplu Blender 5.3 Sahne Betiği İndir (.py)</span>
             </button>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={handleCopyPy}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111318] bg-white border border-[#D8DCE3] hover:bg-[#F1F3F6] rounded-lg transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-[#111318] bg-white border border-[#D8DCE3] hover:bg-[#F1F3F6] rounded-lg transition-colors cursor-pointer"
               >
                 {copiedPy ? (
                   <>
@@ -248,17 +261,34 @@ export const SceneDrawer: React.FC<SceneDrawerProps> = ({
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Python Kopyala</span>
+                    <span>Blender .py</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyThree}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-white bg-[#111318] hover:bg-[#272B36] rounded-lg transition-colors cursor-pointer"
+              >
+                {copiedThree ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                    <span>Kopyalandı</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Three.js</span>
                   </>
                 )}
               </button>
               <button
                 type="button"
                 onClick={handleDownloadJson}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111318] bg-white border border-[#D8DCE3] hover:bg-[#F1F3F6] rounded-lg transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-[#111318] bg-white border border-[#D8DCE3] hover:bg-[#F1F3F6] rounded-lg transition-colors cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>AI JSON Manifest</span>
+                <span>AI JSON</span>
               </button>
             </div>
             <div className="flex items-center justify-between pt-1">

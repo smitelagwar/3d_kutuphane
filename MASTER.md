@@ -77,4 +77,5 @@ Bu dosya, **MimarKatalog** projesinin tüm tasarım, içerik, 3D model kalitesi,
 ---
 
 ## 8. Ek Talepler ve Güncelleme Notları
+- **Three.js Çift Motorlu AI Desteği (Tam Kalite · %100 Binary .GLB & CORS=\*):** Katalogdaki tüm 1.006 3D varlık (178 Amazon ABO CORS proxy, 130 Poly Haven tek-dosya binary `.glb` paketleyici, 507 HF, 7 Khronos ve gerçek gömülü PNG dokulu / stüdyo duvarından arındırılmış 119 Türk CAD + 65 komple oda), 206 PBR malzeme, 24 HDRI gökyüzü, Kat Planı Kabuğu Derleyicisi ve Çok Katlı Türk Apartmanı v2.0 yalnızca Blender 5.3 için değil, **Three.js** kullanan yapay zekâ ajanları için de tam kalitede ve doğrudan HTTP 200 binary `.GLB` olarak sunulur. Ajanlar `GET /api/v1/three/sdk.mjs` üzerinden tek satırla 1:1 metrik, Y=0 hizalı `.GLB` modelleri, paylaşımlı önbellek korumalı `dispose()`, sıfır-404 Türkçe bulanık arama, PBR malzemeleri, HDRI ışıkları ve Y-up bina kabuklarını sahnesine ekleyebilir.
 - *(Yeni isteklerinizi doğrudan bu alana ekleyip "Kaydet" tuşuna basarak kalıcı hale getirebilirsiniz.)*

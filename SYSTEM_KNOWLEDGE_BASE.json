@@ -1,8 +1,30 @@
 {
   "schemaVersion": "1.0",
-  "lastUpdatedAt": "2026-12-05T11:38:56.599Z",
+  "lastUpdatedAt": "2026-12-14T11:25:00.000Z",
   "maintenanceProtocolVersion": "1.0",
   "entries": [
+    {
+      "id": "kb-threejs-dual-engine",
+      "date": "2026-12-14",
+      "status": "updated",
+      "scope": "api-mcp",
+      "title": "Three.js Plug-and-Play AI SDK & 1.006/1.006 Evrensel .GLB Motoru (Sertleştirilmiş v1.1)",
+      "summary": "MimarKatalog Blender 5.3 + Three.js çift motorlu çalışır ve tüm 5 sağlayıcıda (178 Amazon ABO CORS proxy, 130 Poly Haven tek-dosya binary .GLB paketleyici, 507 HF, 7 Khronos ve 184 gerçek PNG dokulu / stüdyo duvarından arındırılmış Türk CAD & Komple Oda) doğrudan HTTP 200, CORS=* ve geçerli glTF 2.0 binary .GLB sunar; SDK paylaşımlı önbellek korumalı dispose(), clearCache(), sıfır-404 Türkçe bulanık arama ve varsayılan autoHeal ile uçtan uca doğrulanmıştır.",
+      "aiNotes": "Three.js ajanları /api/v1/three/sdk.mjs (createMimarKatalogThree) ile loadAsset, loadMaterial, applyHdri, buildFloorplan, buildApartment, loadSelection ve clearCache çağrılarını tek satırda kullanır; doğrudan binary GLB için /api/v1/catalog/:id/model.glb, /api/v1/polyhaven/:id/model.glb, POST /api/v1/floorplan/three-glb (varsayılan autoHeal=true) ve POST /api/v1/apartment/three-glb hazırdır.",
+      "affectedFiles": [
+        "src/lib/serverThreeGlbExporter.ts",
+        "src/lib/threeArchitecturalGlb.ts",
+        "src/lib/threeSdkGenerator.ts",
+        "src/lib/threeMetadata.ts",
+        "src/lib/threeJsIntegration.test.ts",
+        "src/components/AiBlenderApiView.tsx",
+        "src/components/FloorplanShellCompilerPanel.tsx",
+        "src/components/ApartmentBuilderPanel.tsx",
+        "src/components/StudioInspectorView.tsx",
+        "src/components/SceneDrawer.tsx",
+        "server.ts"
+      ]
+    },
     {
       "id": "kb-apartment-building-generator",
       "date": "2026-12-05",

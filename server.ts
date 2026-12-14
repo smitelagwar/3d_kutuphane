@@ -89,6 +89,25 @@ import {
   generateApartmentAiSystemPrompt,
   parseApartmentJson,
 } from './src/lib/apartmentCompiler.ts';
+import {
+  buildAssetThreeJsMetadata,
+  exportProceduralAssetToGlbBuffer,
+  packGltfJsonWithResourcesToGlb,
+} from './src/lib/serverThreeGlbExporter.ts';
+import {
+  buildApartmentThreeSceneDescriptor,
+  buildFloorplanThreeSceneDescriptor,
+  compileApartmentToThreeGlb,
+  compileFloorplanToThreeGlb,
+} from './src/lib/threeArchitecturalGlb.ts';
+import {
+  buildThreeHdriDescriptor,
+  buildThreeMaterialDescriptor,
+  generateSelectionThreeScenePayload,
+  generateSingleAssetThreeSnippet,
+  generateThreeJsAiMasterPrompt,
+  generateThreeJsSdkModule,
+} from './src/lib/threeSdkGenerator.ts';
 import { generateBlender53ApartmentScript } from './src/lib/apartmentBlenderScript.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -772,9 +791,8 @@ async function createApp() {
     }
   });
 
-  // Server-side automatic GLB texture optimizer + disk cache for oversized (>4 MB) ABO / HF / Khronos models.
-  // Compact models (<=4 MB) immediately 302-redirect to CORS-enabled CDN with zero server bandwidth;
-  // heavy 10–65 MB models (e.g. 4K PNG rugs/towels/sconces) are compressed once to ~0.7–2.5 MB and cached.
+  // Server-side automatic GLB texture optimizer + CORS-guaranteed disk cache for ALL ABO / HF / Khronos / Poly Haven models.
+  // Never 302-redirects to origins that omit `Access-Control-Allow-Origin: *` (such as Amazon S3 ABO).
   const GLB_CACHE_DIR = path.join(os.tmpdir(), 'mimarkatalog-glb-cache');
   const GLB_OPTIMIZE_THRESHOLD_BYTES = 4 * 1024 * 1024;
   const smallGlbRedirectCache = new Map<string, string>();
@@ -782,6 +800,7 @@ async function createApp() {
     string,
     Promise<{ filePath: string; originalBytes: number; optimizedBytes: number } | null>
   >();
+  const polyHavenGlbInFlight = new Map<string, Promise<string | null>>();
   let glbCacheDirReady = false;
 
   async function ensureGlbCacheDir(): Promise<void> {
@@ -790,15 +809,134 @@ async function createApp() {
     glbCacheDirReady = true;
   }
 
+  async function servePolyHavenSelfContainedGlb(res: Response, phId: string): Promise<void> {
+    if (!/^[a-zA-Z0-9_-]{2,80}$/.test(phId)) {
+      res.status(400).json({ error: 'Geçersiz Poly Haven varlık kimliği.' });
+      return;
+    }
+    const safeId = phId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const cachedFilePath = path.join(GLB_CACHE_DIR, `ph_packed_v1_${safeId}.glb`);
+
+    try {
+      const stat = await fs.stat(cachedFilePath);
+      if (stat.isFile() && stat.size > 200) {
+        res.setHeader('Content-Type', 'model/gltf-binary');
+        res.setHeader('Content-Length', String(stat.size));
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('X-MimarKatalog-Source', 'polyhaven-packed-glb-cache');
+        res.setHeader('Content-Disposition', `inline; filename="${safeId}.glb"`);
+        res.sendFile(cachedFilePath);
+        return;
+      }
+    } catch {
+      // Cache miss
+    }
+
+    let job = polyHavenGlbInFlight.get(safeId);
+    if (!job) {
+      job = (async () => {
+        try {
+          await ensureGlbCacheDir();
+          const filesRes = await fetch(`https://api.polyhaven.com/files/${encodeURIComponent(phId)}`, {
+            headers: { 'User-Agent': 'MimarKatalog/2.0' },
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!filesRes.ok) return null;
+          const filesJson = (await filesRes.json()) as {
+            gltf?: Record<
+              string,
+              {
+                gltf?: {
+                  url?: string;
+                  include?: Record<string, { url?: string }>;
+                };
+              }
+            >;
+          };
+          const gltfVariant =
+            filesJson.gltf?.['1k']?.gltf ??
+            filesJson.gltf?.['2k']?.gltf ??
+            Object.values(filesJson.gltf ?? {})[0]?.gltf;
+          if (!gltfVariant?.url) return null;
+
+          const gltfResp = await fetch(gltfVariant.url, {
+            headers: { 'User-Agent': 'MimarKatalog/2.0' },
+            signal: AbortSignal.timeout(20000),
+          });
+          if (!gltfResp.ok) return null;
+
+          const gltfDoc = (await gltfResp.json()) as Record<string, unknown>;
+          const includeMap = gltfVariant.include ?? {};
+          const resolveUri = (uri: string): string => {
+            if (/^https?:\/\//i.test(uri)) return uri;
+            if (includeMap[uri]?.url) return includeMap[uri].url!;
+            const baseName = uri.split('/').pop() || uri;
+            for (const [k, v] of Object.entries(includeMap)) {
+              if ((k === uri || k.endsWith('/' + baseName) || k === baseName) && v?.url) {
+                return v.url;
+              }
+            }
+            return new URL(uri, gltfVariant.url!).toString();
+          };
+
+          const glbBuf = await packGltfJsonWithResourcesToGlb(gltfDoc, async (uri) => {
+            const targetUrl = resolveUri(uri);
+            const r = await fetch(targetUrl, {
+              headers: { 'User-Agent': 'MimarKatalog/2.0' },
+              signal: AbortSignal.timeout(25000),
+            });
+            if (!r.ok) {
+              throw new Error(`Poly Haven resource ${r.status}: ${targetUrl}`);
+            }
+            return {
+              bytes: Buffer.from(await r.arrayBuffer()),
+              mimeType: r.headers.get('content-type')?.split(';')[0] || undefined,
+            };
+          });
+
+          const tmpPath = `${cachedFilePath}.${Date.now()}.tmp`;
+          await fs.writeFile(tmpPath, glbBuf);
+          await fs.rename(tmpPath, cachedFilePath);
+          return cachedFilePath;
+        } catch {
+          return null;
+        } finally {
+          polyHavenGlbInFlight.delete(safeId);
+        }
+      })();
+      polyHavenGlbInFlight.set(safeId, job);
+    }
+
+    const donePath = await job;
+    if (donePath) {
+      const stat = await fs.stat(donePath);
+      res.setHeader('Content-Type', 'model/gltf-binary');
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('X-MimarKatalog-Source', 'polyhaven-packed-glb');
+      res.setHeader('Content-Disposition', `inline; filename="${safeId}.glb"`);
+      res.sendFile(donePath);
+      return;
+    }
+
+    res.status(502).json({ error: `Poly Haven '${phId}' modeli ikili .GLB olarak paketlenemedi.` });
+  }
+
+  app.get('/api/v1/polyhaven/:id/model.glb', async (req: Request, res: Response) => {
+    const phId = String(req.params.id || '').trim();
+    await servePolyHavenSelfContainedGlb(res, phId);
+  });
+
   async function serveOptimizedExternalGlb(
     res: Response,
     cacheKey: string,
     upstreamUrl: string,
+    opts: { requireCorsProxy?: boolean } = {},
   ): Promise<void> {
     const safeKey = cacheKey.replace(/[^a-zA-Z0-9_-]/g, '_');
     const cachedFilePath = path.join(GLB_CACHE_DIR, `v2_${safeKey}.glb`);
 
-    // 1. Fast hit: already optimized on disk
+    // 1. Fast hit: already cached on disk (guaranteed CORS=* and Content-Type: model/gltf-binary)
     try {
       const stat = await fs.stat(cachedFilePath);
       if (stat.isFile() && stat.size > 100) {
@@ -813,36 +951,40 @@ async function createApp() {
       // Cache miss
     }
 
-    // 2. Fast hit: already known to be <= 4 MB compact GLB
-    if (smallGlbRedirectCache.has(safeKey)) {
+    // 2. Fast hit: already verified compact + CORS=* CDN origin (only when proxy isn't forced)
+    if (!opts.requireCorsProxy && smallGlbRedirectCache.has(safeKey)) {
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.redirect(302, upstreamUrl);
       return;
     }
 
-    // 3. Probe upstream size via lightweight HEAD
-    try {
-      const headResp = await fetch(upstreamUrl, {
-        method: 'HEAD',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(6000),
-      });
-      if (headResp.ok) {
-        const len = Number(
-          headResp.headers.get('content-length') || headResp.headers.get('x-linked-size') || 0,
-        );
-        if (len > 0 && len <= GLB_OPTIMIZE_THRESHOLD_BYTES) {
-          smallGlbRedirectCache.set(safeKey, upstreamUrl);
-          res.setHeader('Cache-Control', 'public, max-age=86400');
-          res.redirect(302, upstreamUrl);
-          return;
+    // 3. Probe upstream size & CORS header via lightweight HEAD
+    if (!opts.requireCorsProxy) {
+      try {
+        const headResp = await fetch(upstreamUrl, {
+          method: 'HEAD',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(6000),
+        });
+        if (headResp.ok) {
+          const len = Number(
+            headResp.headers.get('content-length') || headResp.headers.get('x-linked-size') || 0,
+          );
+          const corsHeader = headResp.headers.get('access-control-allow-origin');
+          const hasCorsWildcard = corsHeader === '*';
+          if (hasCorsWildcard && len > 0 && len <= GLB_OPTIMIZE_THRESHOLD_BYTES) {
+            smallGlbRedirectCache.set(safeKey, upstreamUrl);
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            res.redirect(302, upstreamUrl);
+            return;
+          }
         }
+      } catch {
+        // Proceed to fetch/cache below
       }
-    } catch {
-      // Proceed to fetch/fallback below
     }
 
-    // 4. Download & optimize oversized GLB once (deduplicated across concurrent requests)
+    // 4. Download, optionally optimize (>4 MB), cache to disk & serve with guaranteed CORS=*
     let job = glbOptimizeInFlight.get(safeKey);
     if (!job) {
       job = (async () => {
@@ -854,20 +996,27 @@ async function createApp() {
           });
           if (!resp.ok) return null;
           const rawBuf = Buffer.from(await resp.arrayBuffer());
-          if (rawBuf.byteLength <= GLB_OPTIMIZE_THRESHOLD_BYTES) {
+          const corsOk = resp.headers.get('access-control-allow-origin') === '*';
+
+          let finalBuf: Buffer = rawBuf;
+          let originalBytes = rawBuf.byteLength;
+          if (rawBuf.byteLength > GLB_OPTIMIZE_THRESHOLD_BYTES) {
+            const optimized = await optimizeGlbBuffer(rawBuf, {
+              skipThresholdBytes: GLB_OPTIMIZE_THRESHOLD_BYTES,
+            });
+            finalBuf = optimized.buffer;
+            originalBytes = optimized.originalBytes;
+          } else if (!opts.requireCorsProxy && corsOk) {
             smallGlbRedirectCache.set(safeKey, upstreamUrl);
-            return null;
           }
-          const optimized = await optimizeGlbBuffer(rawBuf, {
-            skipThresholdBytes: GLB_OPTIMIZE_THRESHOLD_BYTES,
-          });
+
           const tmpPath = `${cachedFilePath}.${Date.now()}.tmp`;
-          await fs.writeFile(tmpPath, optimized.buffer);
+          await fs.writeFile(tmpPath, finalBuf);
           await fs.rename(tmpPath, cachedFilePath);
           return {
             filePath: cachedFilePath,
-            originalBytes: optimized.originalBytes,
-            optimizedBytes: optimized.optimizedBytes,
+            originalBytes,
+            optimizedBytes: finalBuf.byteLength,
           };
         } catch {
           return null;
@@ -883,19 +1032,17 @@ async function createApp() {
       res.setHeader('Content-Type', 'model/gltf-binary');
       res.setHeader('Content-Length', String(done.optimizedBytes));
       res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.setHeader('X-Glb-Optimized', 'true');
+      res.setHeader('X-Glb-Optimized', done.optimizedBytes < done.originalBytes ? 'true' : 'proxied');
       res.setHeader('X-Original-Bytes', String(done.originalBytes));
       res.setHeader('X-Optimized-Bytes', String(done.optimizedBytes));
       res.sendFile(done.filePath);
       return;
     }
 
-    // Fallback: direct redirect to CORS-enabled CDN origin
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.redirect(302, upstreamUrl);
+    res.status(502).json({ error: 'Harici 3D GLB modeli upstream sunucudan alınamadı.' });
   }
 
-  // Amazon Berkeley Objects (CC BY 4.0) binary .GLB — auto-optimizes heavy >4 MB assets to ~0.7–2.5 MB
+  // Amazon Berkeley Objects (CC BY 4.0) binary .GLB — always CORS-proxied because S3 omits ACAO headers!
   app.get('/api/v1/abo/glb/:dir/:filename', async (req: Request, res: Response) => {
     const dir = String(req.params.dir || '').trim();
     const filename = String(req.params.filename || '').trim();
@@ -905,7 +1052,9 @@ async function createApp() {
     }
 
     const upstreamUrl = `https://amazon-berkeley-objects.s3.amazonaws.com/3dmodels/original/${dir}/${filename}`;
-    await serveOptimizedExternalGlb(res, `abo_${dir}_${filename}`, upstreamUrl);
+    await serveOptimizedExternalGlb(res, `abo_${dir}_${filename}`, upstreamUrl, {
+      requireCorsProxy: true,
+    });
   });
 
   // Hugging Face (NVIDIA USDCraft / SimReady / Objaverse-Clean) — auto-optimizes heavy >4 MB assets
@@ -919,7 +1068,9 @@ async function createApp() {
     }
 
     const upstreamUrl = `https://huggingface.co/datasets/codepawl/${repo}/resolve/main/engine/${assetId}/${assetId}.glb`;
-    await serveOptimizedExternalGlb(res, `hf_${repo}_${assetId}`, upstreamUrl);
+    await serveOptimizedExternalGlb(res, `hf_${repo}_${assetId}`, upstreamUrl, {
+      requireCorsProxy: true,
+    });
   });
 
   // Khronos glTF-Sample-Assets — auto-optimizes heavy >4 MB sample GLBs
@@ -931,7 +1082,9 @@ async function createApp() {
     }
 
     const upstreamUrl = `https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/${model}/glTF-Binary/${model}.glb`;
-    await serveOptimizedExternalGlb(res, `khronos_${model}`, upstreamUrl);
+    await serveOptimizedExternalGlb(res, `khronos_${model}`, upstreamUrl, {
+      requireCorsProxy: true,
+    });
   });
 
   // Live search across ALL 522+ Poly Haven CC0 Blender 3D models (supports Turkish & English keywords!)
@@ -1138,6 +1291,41 @@ async function createApp() {
     res.send(script);
   });
 
+  app.get('/api/v1/floorplan/presets/:id/model.glb', async (req: Request, res: Response) => {
+    const preset = FLOORPLAN_PRESETS.find((p) => p.id === req.params.id);
+    if (!preset) {
+      res.status(404).json({ error: 'Kat planı şablonu bulunamadı.' });
+      return;
+    }
+    try {
+      const compiled = compileFloorplanGeometry(preset.plan);
+      const { glbBuffer } = await compileFloorplanToThreeGlb(compiled);
+      res.setHeader('Content-Type', 'model/gltf-binary');
+      res.setHeader('Content-Length', String(glbBuffer.byteLength));
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Content-Disposition', `inline; filename="mimarkatalog_shell_${preset.id}.glb"`);
+      res.send(glbBuffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'GLB derleme hatası.' });
+    }
+  });
+
+  app.get('/api/v1/floorplan/presets/:id/three-scene', (req: Request, res: Response) => {
+    const preset = FLOORPLAN_PRESETS.find((p) => p.id === req.params.id);
+    if (!preset) {
+      res.status(404).json({ error: 'Kat planı şablonu bulunamadı.' });
+      return;
+    }
+    const baseUrl = getBaseUrl(req);
+    const compiled = compileFloorplanGeometry(preset.plan);
+    const descriptor = buildFloorplanThreeSceneDescriptor(compiled);
+    res.json({
+      ...descriptor,
+      glbUrl: `${baseUrl}/api/v1/floorplan/presets/${preset.id}/model.glb`,
+      sdkImportUrl: `${baseUrl}/api/v1/three/sdk.mjs`,
+    });
+  });
+
   app.post('/api/v1/floorplan/heal', (req: Request, res: Response) => {
     const { plan, error } = resolveIncomingFloorplan(req.body);
     if (!plan || error) {
@@ -1267,6 +1455,52 @@ async function createApp() {
     });
   });
 
+  app.post('/api/v1/floorplan/three-glb', async (req: Request, res: Response) => {
+    const { plan, error, autoHealRequested } = resolveIncomingFloorplan(req.body);
+    if (!plan || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz kat planı JSON.' });
+      return;
+    }
+    const useHeal = req.query.autoHeal !== '0' && req.query.autoHeal !== 'false';
+    const effectivePlan = useHeal ? healFloorplanInput(plan).healedPlan : plan;
+    const compiled = compileFloorplanGeometry(effectivePlan);
+    if (!compiled.valid) {
+      res.status(422).json({ valid: false, diagnostics: compiled.diagnostics });
+      return;
+    }
+    try {
+      const { glbBuffer } = await compileFloorplanToThreeGlb(compiled);
+      const safeName = compiled.projectName.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+      res.setHeader('Content-Type', 'model/gltf-binary');
+      res.setHeader('Content-Length', String(glbBuffer.byteLength));
+      res.setHeader('Content-Disposition', `attachment; filename="mimarkatalog_shell_${safeName}.glb"`);
+      res.send(glbBuffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Kat planı GLB üretilemedi.' });
+    }
+  });
+
+  app.post('/api/v1/floorplan/three-scene', (req: Request, res: Response) => {
+    const { plan, error } = resolveIncomingFloorplan(req.body);
+    if (!plan || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz kat planı JSON.' });
+      return;
+    }
+    const useHeal = req.query.autoHeal !== '0' && req.query.autoHeal !== 'false';
+    const effectivePlan = useHeal ? healFloorplanInput(plan).healedPlan : plan;
+    const compiled = compileFloorplanGeometry(effectivePlan);
+    if (!compiled.valid) {
+      res.status(422).json({ valid: false, diagnostics: compiled.diagnostics });
+      return;
+    }
+    const baseUrl = getBaseUrl(req);
+    res.json({
+      ...buildFloorplanThreeSceneDescriptor(compiled),
+      glbPostEndpoint: `${baseUrl}/api/v1/floorplan/three-glb`,
+      sdkImportUrl: `${baseUrl}/api/v1/three/sdk.mjs`,
+    });
+  });
+
   // =========================================================================
   // MULTI-STORY TURKISH APARTMENT BUILDING GENERATOR (SINGLE APARTMENT STYLE)
   // =========================================================================
@@ -1329,6 +1563,40 @@ async function createApp() {
       `attachment; filename="mimarkatalog_apartman_${preset.id}.py"`,
     );
     res.send(script);
+  });
+
+  app.get('/api/v1/apartment/presets/:id/model.glb', async (req: Request, res: Response) => {
+    const preset = APARTMENT_PRESETS.find((p) => p.id === req.params.id);
+    if (!preset) {
+      res.status(404).json({ error: 'Apartman şablonu bulunamadı.' });
+      return;
+    }
+    try {
+      const compiled = compileApartmentBuilding(preset.input);
+      const { glbBuffer } = await compileApartmentToThreeGlb(compiled);
+      res.setHeader('Content-Type', 'model/gltf-binary');
+      res.setHeader('Content-Length', String(glbBuffer.byteLength));
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Content-Disposition', `inline; filename="mimarkatalog_apartman_${preset.id}.glb"`);
+      res.send(glbBuffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Apartman GLB derleme hatası.' });
+    }
+  });
+
+  app.get('/api/v1/apartment/presets/:id/three-scene', (req: Request, res: Response) => {
+    const preset = APARTMENT_PRESETS.find((p) => p.id === req.params.id);
+    if (!preset) {
+      res.status(404).json({ error: 'Apartman şablonu bulunamadı.' });
+      return;
+    }
+    const baseUrl = getBaseUrl(req);
+    const compiled = compileApartmentBuilding(preset.input);
+    res.json({
+      ...buildApartmentThreeSceneDescriptor(compiled),
+      glbUrl: `${baseUrl}/api/v1/apartment/presets/${preset.id}/model.glb`,
+      sdkImportUrl: `${baseUrl}/api/v1/three/sdk.mjs`,
+    });
   });
 
   app.post('/api/v1/apartment/validate', (req: Request, res: Response) => {
@@ -1408,16 +1676,101 @@ async function createApp() {
     });
   });
 
+  app.post('/api/v1/apartment/three-glb', async (req: Request, res: Response) => {
+    const { input, error } = resolveIncomingApartment(req.body);
+    if (!input || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz apartman JSON.' });
+      return;
+    }
+    const compiled = compileApartmentBuilding(input);
+    if (!compiled.valid) {
+      res.status(422).json({ valid: false, diagnostics: compiled.diagnostics });
+      return;
+    }
+    try {
+      const { glbBuffer } = await compileApartmentToThreeGlb(compiled);
+      const safeName = compiled.projectName.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+      res.setHeader('Content-Type', 'model/gltf-binary');
+      res.setHeader('Content-Length', String(glbBuffer.byteLength));
+      res.setHeader('Content-Disposition', `attachment; filename="mimarkatalog_apartman_${safeName}.glb"`);
+      res.send(glbBuffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Apartman GLB üretilemedi.' });
+    }
+  });
+
+  app.post('/api/v1/apartment/three-scene', (req: Request, res: Response) => {
+    const { input, error } = resolveIncomingApartment(req.body);
+    if (!input || error) {
+      res.status(400).json({ valid: false, error: error || 'Geçersiz apartman JSON.' });
+      return;
+    }
+    const compiled = compileApartmentBuilding(input);
+    if (!compiled.valid) {
+      res.status(422).json({ valid: false, diagnostics: compiled.diagnostics });
+      return;
+    }
+    const baseUrl = getBaseUrl(req);
+    res.json({
+      ...buildApartmentThreeSceneDescriptor(compiled),
+      glbPostEndpoint: `${baseUrl}/api/v1/apartment/three-glb`,
+      sdkImportUrl: `${baseUrl}/api/v1/three/sdk.mjs`,
+    });
+  });
+
+  // =========================================================================
+  // THREE.JS PLUG-AND-PLAY AI SDK & ZERO-FRICTION RUNTIME ENDPOINTS
+  // =========================================================================
+  app.get('/api/v1/three/sdk.mjs', (req: Request, res: Response) => {
+    const sdk = generateThreeJsSdkModule(getBaseUrl(req), 'mjs');
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(sdk);
+  });
+
+  app.get('/api/v1/three/sdk.ts', (req: Request, res: Response) => {
+    const sdk = generateThreeJsSdkModule(getBaseUrl(req), 'ts');
+    res.setHeader('Content-Type', 'text/typescript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(sdk);
+  });
+
+  app.get('/api/v1/three/ai-prompt', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(generateThreeJsAiMasterPrompt(getBaseUrl(req)));
+  });
+
   app.get('/api/v1/manifest.json', (req: Request, res: Response) => {
     const baseUrl = getBaseUrl(req);
     res.json({
       name: 'MimarKatalog',
       locale: 'tr-TR',
+      supportedEngines: [
+        'Blender 5.3 (Python 3.13 · 4.2+ uyumlu · Z-up)',
+        'Three.js (glTF 2.0 / .GLB · Plug-and-Play ESM SDK · Y-up)',
+      ],
       blenderVersion: '5.3 (Python 3.13 · 4.2+ uyumlu)',
-      units: 'metric (meters, Z-up)',
+      threeJsSdk: `${baseUrl}/api/v1/three/sdk.mjs`,
+      units: 'metric (meters; Blender Z-up / Three.js Y-up automatic)',
       totalAssets: catalogAssets.length,
+      totalPbrMaterials: TURKISH_PBR_MATERIALS.length,
+      totalHdris: TURKISH_ARCH_HDRIS.length,
       selectedCount: sceneSelection.reduce((acc, s) => acc + s.quantity, 0),
       endpoints: {
+        threeJsSdkMjs: `${baseUrl}/api/v1/three/sdk.mjs`,
+        threeJsSdkTs: `${baseUrl}/api/v1/three/sdk.ts`,
+        threeJsAiPrompt: `${baseUrl}/api/v1/three/ai-prompt`,
+        assetGlb: `${baseUrl}/api/v1/catalog/{id}/model.glb`,
+        assetThreeSnippet: `${baseUrl}/api/v1/catalog/{id}/three-snippet`,
+        selectionThreeScene: `${baseUrl}/api/v1/selection/three-scene`,
+        materialThreeRecipe: `${baseUrl}/api/v1/materials/{id}/three-material`,
+        hdriThreeLighting: `${baseUrl}/api/v1/hdris/{id}/three-lighting`,
+        floorplanThreeGlb: `${baseUrl}/api/v1/floorplan/three-glb`,
+        floorplanThreeScene: `${baseUrl}/api/v1/floorplan/three-scene`,
+        floorplanPresetGlb: `${baseUrl}/api/v1/floorplan/presets/{id}/model.glb`,
+        apartmentThreeGlb: `${baseUrl}/api/v1/apartment/three-glb`,
+        apartmentThreeScene: `${baseUrl}/api/v1/apartment/three-scene`,
+        apartmentPresetGlb: `${baseUrl}/api/v1/apartment/presets/{id}/model.glb`,
         blenderAddon: `${baseUrl}/api/v1/blender-addon`,
         apartmentPresets: `${baseUrl}/api/v1/apartment/presets`,
         apartmentValidate: `${baseUrl}/api/v1/apartment/validate`,
@@ -1570,17 +1923,22 @@ async function createApp() {
       count: slicedItems.length,
       matchedCount: items.length,
       totalCatalog: catalogAssets.length,
-      items: slicedItems.map((item) => ({
-        ...item,
-        referenceImageUrl: resolveAbsoluteUrl(baseUrl, item.thumbnailUrl),
-        model3dUrl: item.modelSource?.gltfUrl
-          ? resolveAbsoluteUrl(baseUrl, item.modelSource.gltfUrl)
-          : undefined,
-        apiUrls: {
-          detail: `${baseUrl}/api/v1/catalog/${item.id}`,
-          blenderScript: `${baseUrl}/api/v1/catalog/${item.id}/blender-script`,
-        },
-      })),
+      threeJsSdkUrl: `${baseUrl}/api/v1/three/sdk.mjs`,
+      items: slicedItems.map((item) => {
+        const threeJs = buildAssetThreeJsMetadata(item, baseUrl);
+        return {
+          ...item,
+          referenceImageUrl: resolveAbsoluteUrl(baseUrl, item.thumbnailUrl),
+          model3dUrl: threeJs.glbUrl,
+          threeJs,
+          apiUrls: {
+            detail: `${baseUrl}/api/v1/catalog/${item.id}`,
+            glb: threeJs.glbUrl,
+            threeSnippet: threeJs.snippetUrl,
+            blenderScript: `${baseUrl}/api/v1/catalog/${item.id}/blender-script`,
+          },
+        };
+      }),
     });
   });
 
@@ -1621,16 +1979,115 @@ async function createApp() {
       return;
     }
     const baseUrl = getBaseUrl(req);
+    const threeJs = buildAssetThreeJsMetadata(asset, baseUrl);
     res.json({
       ...asset,
       referenceImageUrl: resolveAbsoluteUrl(baseUrl, asset.thumbnailUrl),
-      model3dUrl: asset.modelSource?.gltfUrl
-        ? resolveAbsoluteUrl(baseUrl, asset.modelSource.gltfUrl)
-        : undefined,
+      model3dUrl: threeJs.glbUrl,
+      threeJs,
       apiUrls: {
+        glb: threeJs.glbUrl,
+        threeSnippet: threeJs.snippetUrl,
         blenderScript: `${baseUrl}/api/v1/catalog/${asset.id}/blender-script`,
       },
     });
+  });
+
+  // GET /api/v1/catalog/:id/model.glb — GUARANTEED CORS-enabled 3D model endpoint for ALL 1,006 assets!
+  app.get('/api/v1/catalog/:id/model.glb', async (req: Request, res: Response) => {
+    const asset = catalogAssets.find(
+      (a) => a.id === req.params.id || a.slug === req.params.id,
+    );
+    if (!asset) {
+      res.status(404).json({ error: `3D model bulunamadı: ${req.params.id}` });
+      return;
+    }
+
+    const provider = asset.modelSource?.provider ?? 'procedural';
+    const rawUrl = asset.modelSource?.gltfUrl || '';
+
+    if (provider === 'procedural' || !rawUrl) {
+      try {
+        const finishId = req.query.finish ? String(req.query.finish) : undefined;
+        const shellOnly = req.query.shellOnly === '1' || req.query.shellOnly === 'true';
+        const catalogById = new Map<string, ArchitecturalAsset>(
+          catalogAssets.map((a) => [a.id, a]),
+        );
+        const glbBuffer = await exportProceduralAssetToGlbBuffer(asset, catalogById, {
+          finishId,
+          shellOnly,
+        });
+        res.setHeader('Content-Type', 'model/gltf-binary');
+        res.setHeader('Content-Length', String(glbBuffer.byteLength));
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('X-MimarKatalog-Source', asset.archetype === 'composed_room' ? 'composed-room-glb' : 'procedural-cad-glb');
+        res.setHeader('Content-Disposition', `inline; filename="${asset.slug}.glb"`);
+        res.send(glbBuffer);
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Prosedürel GLB derlenemedi.',
+        });
+      }
+      return;
+    }
+
+    if (provider === 'polyhaven' && asset.modelSource.polyhavenId) {
+      await servePolyHavenSelfContainedGlb(res, asset.modelSource.polyhavenId);
+      return;
+    }
+
+    // Resolve ABO / HF / Khronos directly via our CORS-guaranteed binary GLB proxy (no 302 to non-CORS S3!)
+    const aboMatch = rawUrl.match(/^\/api\/v1\/abo\/glb\/([0-9a-zA-Z])\/([A-Z0-9_-]{4,28}\.glb)$/i);
+    if (aboMatch) {
+      const upstreamUrl = `https://amazon-berkeley-objects.s3.amazonaws.com/3dmodels/original/${aboMatch[1]}/${aboMatch[2]}`;
+      await serveOptimizedExternalGlb(res, `abo_${aboMatch[1]}_${aboMatch[2]}`, upstreamUrl, {
+        requireCorsProxy: true,
+      });
+      return;
+    }
+
+    const hfMatch = rawUrl.match(/^\/api\/v1\/hf\/glb\/([a-z0-9_-]+)\/([a-zA-Z0-9_-]{2,96})$/i);
+    if (hfMatch && ALLOWED_HF_REPOS.has(hfMatch[1])) {
+      const upstreamUrl = `https://huggingface.co/datasets/codepawl/${hfMatch[1]}/resolve/main/engine/${hfMatch[2]}/${hfMatch[2]}.glb`;
+      await serveOptimizedExternalGlb(res, `hf_${hfMatch[1]}_${hfMatch[2]}`, upstreamUrl, {
+        requireCorsProxy: true,
+      });
+      return;
+    }
+
+    const khMatch = rawUrl.match(/^\/api\/v1\/khronos\/glb\/([a-zA-Z0-9_-]{2,80})$/i);
+    if (khMatch) {
+      const upstreamUrl = `https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/${khMatch[1]}/glTF-Binary/${khMatch[1]}.glb`;
+      await serveOptimizedExternalGlb(res, `khronos_${khMatch[1]}`, upstreamUrl, {
+        requireCorsProxy: true,
+      });
+      return;
+    }
+
+    if (/^https?:\/\//i.test(rawUrl)) {
+      await serveOptimizedExternalGlb(res, `ext_${asset.id}`, rawUrl, {
+        requireCorsProxy: true,
+      });
+      return;
+    }
+
+    res.status(404).json({ error: 'Model kaynağı çözümlenemedi.' });
+  });
+
+  // GET /api/v1/catalog/:id/three-snippet
+  app.get('/api/v1/catalog/:id/three-snippet', (req: Request, res: Response) => {
+    const asset = catalogAssets.find(
+      (a) => a.id === req.params.id || a.slug === req.params.id,
+    );
+    if (!asset) {
+      res.status(404).send('// Hata: Varlık bulunamadı.');
+      return;
+    }
+    const finishId = req.query.finish ? String(req.query.finish) : asset.defaultFinishId;
+    const snippet = generateSingleAssetThreeSnippet(asset, getBaseUrl(req), finishId);
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${asset.slug}_three.mjs"`);
+    res.send(snippet);
   });
 
   // GET /api/v1/catalog/:id/blender-script
@@ -1753,6 +2210,18 @@ async function createApp() {
     res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
     res.setHeader('Content-Disposition', 'inline; filename="mimarkatalog_sahne.py"');
     res.send(script);
+  });
+
+  // GET /api/v1/selection/three-scene
+  app.get('/api/v1/selection/three-scene', (req: Request, res: Response) => {
+    const payload = generateSelectionThreeScenePayload(sceneSelection, getBaseUrl(req));
+    if (req.query.format === 'json' || (req.headers.accept || '').includes('application/json')) {
+      res.json(payload);
+      return;
+    }
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="mimarkatalog_sahne_three.mjs"');
+    res.send(payload.esmCode);
   });
 
   // POST /api/v1/discover — Real Gemini + Google Search Grounding for Turkish Furniture & Fixtures
@@ -1969,6 +2438,7 @@ ${JSON.stringify(catalogDigest)}`,
         ? sourceParam
         : 'all';
 
+    const baseUrl = getBaseUrl(req);
     const items = filterPbrMaterials(TURKISH_PBR_MATERIALS, {
       query,
       category: validCategory,
@@ -1978,6 +2448,7 @@ ${JSON.stringify(catalogDigest)}`,
       ...mat,
       maps: mat.polyHaven ? resolvePolyHavenMapUrls(mat.polyHaven, '2k') : null,
       blenderScriptUrl: `/api/v1/materials/${mat.id}/blender-script`,
+      threeMaterialUrl: `${baseUrl}/api/v1/materials/${mat.id}/three-material`,
     }));
 
     res.json({
@@ -1986,8 +2457,27 @@ ${JSON.stringify(catalogDigest)}`,
       categories: PBR_CATEGORIES,
       brandGroups: TURKISH_BRAND_QUARRY_GROUPS,
       palettes: PRESET_TURKISH_PALETTES,
+      threeJsSdkUrl: `${baseUrl}/api/v1/three/sdk.mjs`,
       items,
     });
+  });
+
+  app.get('/api/v1/materials/:id/three-material', (req: Request, res: Response) => {
+    const material = TURKISH_PBR_MATERIALS.find(
+      (m) => m.id === req.params.id || m.slug === req.params.id,
+    );
+    if (!material) {
+      res.status(404).json({ error: `PBR malzeme bulunamadı: ${req.params.id}` });
+      return;
+    }
+    const resParam = typeof req.query.resolution === 'string'
+      ? req.query.resolution.toLowerCase()
+      : typeof req.query.res === 'string'
+        ? req.query.res.toLowerCase()
+        : '2k';
+    const resolution: PbrResolution =
+      resParam === '1k' || resParam === '2k' || resParam === '4k' ? resParam : '2k';
+    res.json(buildThreeMaterialDescriptor(material, getBaseUrl(req), resolution));
   });
 
   app.get('/api/v1/materials/:id/blender-script', (req: Request, res: Response) => {
@@ -2035,18 +2525,39 @@ ${JSON.stringify(catalogDigest)}`,
         ? (categoryParam as HdriLightingCategory | 'Tümü')
         : 'Tümü';
 
+    const baseUrl = getBaseUrl(req);
     const items = filterHdriAssets(TURKISH_ARCH_HDRIS, query, validCategory).map((hdri) => ({
       ...hdri,
       urls: resolvePolyHavenHdriUrls(hdri.polyHavenId, '4k', 'exr'),
       blenderScriptUrl: `/api/v1/hdris/${hdri.id}/blender-script`,
+      threeLightingUrl: `${baseUrl}/api/v1/hdris/${hdri.id}/three-lighting`,
     }));
 
     res.json({
       total: TURKISH_ARCH_HDRIS.length,
       count: items.length,
       categories: HDRI_CATEGORIES,
+      threeJsSdkUrl: `${baseUrl}/api/v1/three/sdk.mjs`,
       items,
     });
+  });
+
+  app.get('/api/v1/hdris/:id/three-lighting', (req: Request, res: Response) => {
+    const hdri = TURKISH_ARCH_HDRIS.find(
+      (h) => h.id === req.params.id || h.polyHavenId === req.params.id,
+    );
+    if (!hdri) {
+      res.status(404).json({ error: `HDRI atmosferi bulunamadı: ${req.params.id}` });
+      return;
+    }
+    const resParam = typeof req.query.resolution === 'string'
+      ? req.query.resolution.toLowerCase()
+      : typeof req.query.res === 'string'
+        ? req.query.res.toLowerCase()
+        : '2k';
+    const resolution: HdriResolution =
+      resParam === '2k' || resParam === '4k' || resParam === '8k' ? resParam : '2k';
+    res.json(buildThreeHdriDescriptor(hdri, getBaseUrl(req), resolution));
   });
 
   app.get('/api/v1/hdris/:id/blender-script', (req: Request, res: Response) => {

@@ -207,6 +207,32 @@ exec(compile(code, "<mimarkatalog:shell_compiler_v2>", "exec"), {"__name__": "__
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const [downloadingGlb, setDownloadingGlb] = useState(false);
+
+  const handleDownloadThreeGlb = async () => {
+    if (!compiled?.valid || !parsedResult.plan) return;
+    setDownloadingGlb(true);
+    try {
+      const resp = await fetch('/api/v1/floorplan/three-glb?autoHeal=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsedResult.plan),
+      });
+      if (!resp.ok) return;
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mimarkatalog_shell_${compiled.projectName.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}.glb`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } finally {
+      setDownloadingGlb(false);
+    }
+  };
+
   const updateDefaultMaterial = (key: keyof FloorplanMaterialMap, value: string) => {
     applyPlanMutation((plan) => {
       plan.defaults = plan.defaults ?? {};
@@ -271,6 +297,15 @@ exec(compile(code, "<mimarkatalog:shell_compiler_v2>", "exec"), {"__name__": "__
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Blender 5.3 Betiğini İndir (.py)</span>
+          </button>
+          <button
+            type="button"
+            disabled={!compiled?.valid || downloadingGlb}
+            onClick={handleDownloadThreeGlb}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#111318] hover:bg-[#272B36] disabled:opacity-45 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{downloadingGlb ? 'Hazırlanıyor...' : 'Three.js .GLB İndir'}</span>
           </button>
           <button
             type="button"
