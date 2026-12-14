@@ -1,8 +1,28 @@
 {
   "schemaVersion": "1.0",
-  "lastUpdatedAt": "2026-12-14T11:25:00.000Z",
+  "lastUpdatedAt": "2026-12-14T12:15:00.000Z",
   "maintenanceProtocolVersion": "1.0",
   "entries": [
+    {
+      "id": "kb-external-site-integration-docs",
+      "date": "2026-12-14",
+      "status": "active",
+      "scope": "architecture",
+      "title": "Harici Site Entegrasyonu (muhendislik-site.vercel.app), Strict-TS SDK & Markdown Rehber Seti",
+      "summary": "Harici Next.js 16 / React 19 / TypeScript strict / WASM CAD siteleri için /api, /assets ve /llms.txt üzerinde CORS=* + Cross-Origin-Resource-Policy: cross-origin sertleştirmesi, gelen Host/x-forwarded-host öncelikli getBaseUrl(), mutlak previewImageUrl + ?compact=1&offset= sayfalaması, tsc --strict 0 hata geçen tam tipli sdk.ts, yeni /api/v1/health, /api/v1/categories, /api/v1/docs/:name uçları ve 4 kapsamlı Markdown rehberi + production Dockerfile eklendi.",
+      "aiNotes": "muhendislik-site reposundaki AI ajanı önce MUHENDISLIK_SITE_INTEGRATION.md ve AI_MODEL_FETCH_GUIDE.md belgelerini okumalı; 3d_kutuphane Dockerfile ile halka açık HTTPS sunucuya deploy edilip NEXT_PUBLIC_MIMARKATALOG_API_URL üzerinden bağlanmalıdır.",
+      "affectedFiles": [
+        "server.ts",
+        "src/lib/threeSdkGenerator.ts",
+        "src/lib/threeJsIntegration.test.ts",
+        "README.md",
+        "ARCHITECTURE.md",
+        "AI_MODEL_FETCH_GUIDE.md",
+        "MUHENDISLIK_SITE_INTEGRATION.md",
+        "Dockerfile",
+        ".env.example"
+      ]
+    },
     {
       "id": "kb-threejs-dual-engine",
       "date": "2026-12-14",

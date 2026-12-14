@@ -184,18 +184,40 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 function getBaseUrl(req: Request): string {
+  const rawHost =
+    (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() ||
+    req.get('host')?.trim();
+  if (rawHost) {
+    const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawHost);
+    const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)
+      ?.split(',')[0]
+      ?.trim();
+    const proto = forwardedProto || (isLocalHost ? 'http' : req.protocol || 'https');
+    return `${proto}://${rawHost}`.replace(/\/$/, '');
+  }
   if (process.env.APP_URL) {
     return process.env.APP_URL.replace(/\/$/, '');
   }
-  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
-  const host = req.get('host') || `localhost:${PORT}`;
-  return `${proto}://${host}`;
+  return `http://localhost:${PORT}`;
 }
 
-function resolveAbsoluteUrl(baseUrl: string, maybeRelative: string): string {
+function resolveAbsoluteUrl(baseUrl: string, maybeRelative: string | undefined): string {
   if (!maybeRelative) return '';
   if (/^https?:\/\//i.test(maybeRelative)) return maybeRelative;
   return `${baseUrl}${maybeRelative.startsWith('/') ? '' : '/'}${maybeRelative}`;
+}
+
+function resolveProductionSafePreviewUrl(baseUrl: string, item: ArchitecturalAsset): string {
+  if (item.roomRenderUrl) {
+    return resolveAbsoluteUrl(baseUrl, item.roomRenderUrl);
+  }
+  if (item.hoverCutoutUrl) {
+    return resolveAbsoluteUrl(baseUrl, item.hoverCutoutUrl);
+  }
+  if (item.thumbnailUrl && !item.thumbnailUrl.startsWith('/src/')) {
+    return resolveAbsoluteUrl(baseUrl, item.thumbnailUrl);
+  }
+  return resolveAbsoluteUrl(baseUrl, `/assets/room-renders/${item.id}.jpg`);
 }
 
 function pickFallbackThumbnail(archetype: AssetArchetype, category: AssetCategory): string {
@@ -509,18 +531,133 @@ async function getPolyHavenModelIndex() {
 
 async function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
-  // Allow local Blender Python scripts & MCP tools to read the catalog API
-  app.use('/api', (_req, res, next) => {
+  // Guaranteed cross-origin access (CORS + CORP) for external sites (e.g. muhendislik-site.vercel.app),
+  // WASM/COEP-enabled CAD apps, Three.js browsers, Blender Python scripts, and MCP tools.
+  const applyOpenCorsHeaders = (req: Request, res: Response, next: () => void) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    if (_req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'Content-Length, Content-Disposition, X-Glb-Optimized, X-Original-Bytes, X-Optimized-Bytes',
+    );
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
     }
     next();
+  };
+
+  app.use('/api', applyOpenCorsHeaders);
+  app.use('/assets', applyOpenCorsHeaders);
+  app.use('/llms.txt', applyOpenCorsHeaders);
+
+  // Healthcheck & live integration capabilities probe (Railway / Render / Cloud Run / Vercel clients)
+  app.get('/api/v1/health', (req: Request, res: Response) => {
+    const baseUrl = getBaseUrl(req);
+    res.json({
+      status: 'ok',
+      service: 'mimarkatalog',
+      version: '2.1',
+      timestamp: new Date().toISOString(),
+      cors: '*',
+      corp: 'cross-origin',
+      counts: {
+        assets: catalogAssets.length,
+        pbrMaterials: TURKISH_PBR_MATERIALS.length,
+        hdris: TURKISH_ARCH_HDRIS.length,
+        floorplanPresets: FLOORPLAN_PRESETS.length,
+        apartmentPresets: APARTMENT_PRESETS.length,
+      },
+      endpoints: {
+        catalog: `${baseUrl}/api/v1/catalog?compact=1&limit=24`,
+        categories: `${baseUrl}/api/v1/categories`,
+        threeSdkMjs: `${baseUrl}/api/v1/three/sdk.mjs`,
+        threeSdkTs: `${baseUrl}/api/v1/three/sdk.ts`,
+        materials: `${baseUrl}/api/v1/materials`,
+        hdris: `${baseUrl}/api/v1/hdris`,
+        floorplanPresets: `${baseUrl}/api/v1/floorplan/presets`,
+        apartmentPresets: `${baseUrl}/api/v1/apartment/presets`,
+        systemRegistryMd: `${baseUrl}/api/v1/system-registry.md`,
+        docsIndex: `${baseUrl}/api/v1/docs/readme`,
+      },
+    });
+  });
+
+  // Lightweight category / subCategory / placement / provider tree for external filter UIs (~3 KB)
+  app.get('/api/v1/categories', (_req: Request, res: Response) => {
+    const categoryMap = new Map<string, { count: number; subCategories: Map<string, number> }>();
+    const placementCounts: Record<string, number> = {};
+    const providerCounts: Record<string, number> = {};
+
+    for (const item of catalogAssets) {
+      let entry = categoryMap.get(item.category);
+      if (!entry) {
+        entry = { count: 0, subCategories: new Map() };
+        categoryMap.set(item.category, entry);
+      }
+      entry.count += 1;
+      const sub = item.subCategory || 'Genel';
+      entry.subCategories.set(sub, (entry.subCategories.get(sub) || 0) + 1);
+
+      const placement = item.placement || 'floor';
+      placementCounts[placement] = (placementCounts[placement] || 0) + 1;
+
+      const provider = item.modelSource?.provider || 'procedural';
+      providerCounts[provider] = (providerCounts[provider] || 0) + 1;
+    }
+
+    const categories = Array.from(categoryMap.entries())
+      .map(([name, info]) => ({
+        name,
+        count: info.count,
+        subCategories: Array.from(info.subCategories.entries())
+          .map(([subName, count]) => ({ name: subName, count }))
+          .sort((a, b) => b.count - a.count),
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    res.json({
+      totalCatalog: catalogAssets.length,
+      categories,
+      placements: placementCounts,
+      providers: providerCounts,
+    });
+  });
+
+  // Serve project Markdown documentation directly over HTTP for autonomous AI agents
+  const DOCS_FILE_MAP: Record<string, string> = {
+    readme: 'README.md',
+    architecture: 'ARCHITECTURE.md',
+    'ai-model-fetch-guide': 'AI_MODEL_FETCH_GUIDE.md',
+    'muhendislik-site-integration': 'MUHENDISLIK_SITE_INTEGRATION.md',
+    master: 'MASTER.md',
+  };
+
+  app.get('/api/v1/docs/:name', async (req: Request, res: Response) => {
+    const key = String(req.params.name || '')
+      .toLowerCase()
+      .replace(/\.md$/i, '');
+    const fileName = DOCS_FILE_MAP[key];
+    if (!fileName) {
+      res.status(404).json({
+        error: `Doküman bulunamadı: ${req.params.name}`,
+        availableDocs: Object.keys(DOCS_FILE_MAP),
+      });
+      return;
+    }
+    try {
+      const content = await fs.readFile(path.resolve(__dirname, fileName), 'utf-8');
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+      res.send(content);
+    } catch {
+      res.status(404).json({ error: `${fileName} diskte bulunamadı.` });
+    }
   });
 
   // Persistent MASTER.md project instructions (read/written directly to workspace root /MASTER.md)
@@ -1912,23 +2049,81 @@ async function createApp() {
       maxWidthCm: maxWidthParam,
     });
 
+    const offsetRaw = req.query.offset ? Number(req.query.offset) : 0;
+    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
     const limitRaw = req.query.limit ? Number(req.query.limit) : undefined;
     const slicedItems =
       limitRaw && Number.isFinite(limitRaw) && limitRaw > 0
-        ? items.slice(0, Math.min(2000, Math.floor(limitRaw)))
-        : items;
+        ? items.slice(offset, offset + Math.min(2000, Math.floor(limitRaw)))
+        : offset > 0
+          ? items.slice(offset)
+          : items;
+
+    const compact =
+      String(req.query.compact || '').toLowerCase() === '1' ||
+      String(req.query.compact || '').toLowerCase() === 'true' ||
+      String(req.query.fields || '').toLowerCase() === 'lite';
 
     const baseUrl = getBaseUrl(req);
     res.json({
       count: slicedItems.length,
+      offset,
       matchedCount: items.length,
       totalCatalog: catalogAssets.length,
+      compact,
       threeJsSdkUrl: `${baseUrl}/api/v1/three/sdk.mjs`,
+      threeJsSdkTsUrl: `${baseUrl}/api/v1/three/sdk.ts`,
       items: slicedItems.map((item) => {
         const threeJs = buildAssetThreeJsMetadata(item, baseUrl);
+        const absRoomRender = item.roomRenderUrl
+          ? resolveAbsoluteUrl(baseUrl, item.roomRenderUrl)
+          : undefined;
+        const absCutout = item.hoverCutoutUrl
+          ? resolveAbsoluteUrl(baseUrl, item.hoverCutoutUrl)
+          : undefined;
+        const previewImageUrl = resolveProductionSafePreviewUrl(baseUrl, item);
+
+        if (compact) {
+          return {
+            id: item.id,
+            slug: item.slug,
+            name: item.name,
+            category: item.category,
+            subCategory: item.subCategory,
+            archetype: item.archetype,
+            placement: item.placement,
+            dimensionsCm: item.dimensionsCm,
+            defaultFinishId: item.defaultFinishId,
+            finishes: item.finishes.map((f) => ({
+              id: f.id,
+              label: f.label,
+              primaryHex: f.primaryHex,
+              secondaryHex: f.secondaryHex,
+            })),
+            roomTags: item.roomTags,
+            searchKeywords: item.searchKeywords,
+            provider: item.modelSource?.provider || 'procedural',
+            brand: item.turkishMarket?.brand,
+            previewImageUrl,
+            roomRenderUrl: absRoomRender,
+            hoverCutoutUrl: absCutout,
+            model3dUrl: threeJs.glbUrl,
+            threeJs,
+            apiUrls: {
+              detail: `${baseUrl}/api/v1/catalog/${item.id}`,
+              glb: threeJs.glbUrl,
+              threeSnippet: threeJs.snippetUrl,
+              blenderScript: `${baseUrl}/api/v1/catalog/${item.id}/blender-script`,
+            },
+          };
+        }
+
         return {
           ...item,
-          referenceImageUrl: resolveAbsoluteUrl(baseUrl, item.thumbnailUrl),
+          roomRenderUrl: absRoomRender,
+          hoverCutoutUrl: absCutout,
+          previewImageUrl,
+          referenceImageUrl: previewImageUrl,
           model3dUrl: threeJs.glbUrl,
           threeJs,
           apiUrls: {
@@ -1980,12 +2175,23 @@ async function createApp() {
     }
     const baseUrl = getBaseUrl(req);
     const threeJs = buildAssetThreeJsMetadata(asset, baseUrl);
+    const absRoomRender = asset.roomRenderUrl
+      ? resolveAbsoluteUrl(baseUrl, asset.roomRenderUrl)
+      : undefined;
+    const absCutout = asset.hoverCutoutUrl
+      ? resolveAbsoluteUrl(baseUrl, asset.hoverCutoutUrl)
+      : undefined;
+    const previewImageUrl = resolveProductionSafePreviewUrl(baseUrl, asset);
     res.json({
       ...asset,
-      referenceImageUrl: resolveAbsoluteUrl(baseUrl, asset.thumbnailUrl),
+      roomRenderUrl: absRoomRender,
+      hoverCutoutUrl: absCutout,
+      previewImageUrl,
+      referenceImageUrl: previewImageUrl,
       model3dUrl: threeJs.glbUrl,
       threeJs,
       apiUrls: {
+        detail: `${baseUrl}/api/v1/catalog/${asset.id}`,
         glb: threeJs.glbUrl,
         threeSnippet: threeJs.snippetUrl,
         blenderScript: `${baseUrl}/api/v1/catalog/${asset.id}/blender-script`,
@@ -2447,7 +2653,7 @@ ${JSON.stringify(catalogDigest)}`,
     }).map((mat) => ({
       ...mat,
       maps: mat.polyHaven ? resolvePolyHavenMapUrls(mat.polyHaven, '2k') : null,
-      blenderScriptUrl: `/api/v1/materials/${mat.id}/blender-script`,
+      blenderScriptUrl: `${baseUrl}/api/v1/materials/${mat.id}/blender-script`,
       threeMaterialUrl: `${baseUrl}/api/v1/materials/${mat.id}/three-material`,
     }));
 
@@ -2529,7 +2735,7 @@ ${JSON.stringify(catalogDigest)}`,
     const items = filterHdriAssets(TURKISH_ARCH_HDRIS, query, validCategory).map((hdri) => ({
       ...hdri,
       urls: resolvePolyHavenHdriUrls(hdri.polyHavenId, '4k', 'exr'),
-      blenderScriptUrl: `/api/v1/hdris/${hdri.id}/blender-script`,
+      blenderScriptUrl: `${baseUrl}/api/v1/hdris/${hdri.id}/blender-script`,
       threeLightingUrl: `${baseUrl}/api/v1/hdris/${hdri.id}/three-lighting`,
     }));
 

@@ -444,13 +444,107 @@ Doğrudan GLB URL kuralı (SDK olmadan):
 
 export function generateThreeJsSdkModule(baseUrl: string, format: 'mjs' | 'ts' = 'mjs'): string {
   const cleanBase = baseUrl.replace(/\/$/, '');
-  const tsHeader =
-    format === 'ts'
-      ? `/* eslint-disable @typescript-eslint/no-explicit-any */\n`
-      : '';
+  const isTs = format === 'ts';
+  const t = (ann: string) => (isTs ? ann : '');
 
-  return `${tsHeader}/**
- * MimarKatalog Three.js Plug-and-Play AI SDK v1.0
+  const tsInterfaces = isTs
+    ? `/* eslint-disable @typescript-eslint/no-explicit-any */
+
+export interface MimarKatalogThreeConfig {
+  THREE: any;
+  GLTFLoader?: any;
+  RGBELoader?: any;
+  HDRLoader?: any;
+  RoomEnvironment?: any;
+  baseUrl?: string;
+}
+
+export interface MimarKatalogSearchFilters {
+  category?: string;
+  subCategory?: string;
+  placement?: string;
+  source?: string;
+  maxWidthCm?: number;
+  limit?: number;
+  offset?: number;
+  compact?: boolean;
+}
+
+export interface MimarKatalogLoadAssetOptions {
+  finishId?: string;
+  position?: [number, number, number];
+  rotationYDeg?: number;
+  scale?: number;
+  normalizeScale?: boolean;
+  autoGround?: boolean;
+  groundMode?: 'floor' | 'floor-center' | 'wall-mounted' | 'ceiling';
+  hydrateChildren?: boolean;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+}
+
+export interface MimarKatalogLoadMaterialOptions {
+  resolution?: '1k' | '2k' | '4k';
+  repeat?: [number, number];
+  maxAnisotropy?: number;
+  isSoftwareGl?: boolean;
+  useCache?: boolean;
+}
+
+export interface MimarKatalogHdriOptions {
+  resolution?: '2k' | '4k' | '8k';
+  exposure?: number;
+  applyBackground?: boolean;
+  setBackground?: boolean;
+  blurriness?: number;
+  addSunRig?: boolean;
+  isSoftwareGl?: boolean;
+  shadowExtentM?: number;
+}
+
+export interface MimarKatalogBuildOptions {
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+}
+
+export interface MimarKatalogLoadedAsset {
+  group: any;
+  object: any;
+  asset: any;
+  sizeMeters: { width: number; height: number; depth: number };
+  dispose: () => void;
+}
+
+export interface MimarKatalogLoadedFloorplan {
+  group: any;
+  object: any;
+  sceneDescriptor: any;
+  stories: any[];
+  rooms: any[];
+  cameras: any[];
+  dispose: () => void;
+}
+
+export interface MimarKatalogLoadedApartment {
+  group: any;
+  object: any;
+  sceneDescriptor: any;
+  furnishingManifest: any;
+  cameras: any[];
+  dispose: () => void;
+}
+
+export interface MimarKatalogHdriResult {
+  descriptor: any;
+  hdri: any;
+  lights: any[];
+  dispose: () => void;
+}
+`
+    : '';
+
+  return `${tsInterfaces}/**
+ * MimarKatalog Three.js Plug-and-Play AI SDK v1.1
  * Sunucu: ${cleanBase}
  *
  * Sıfır harici bağımlılık · Kullanıcının kendi THREE + GLTFLoader örneğini kullanır.
@@ -459,11 +553,11 @@ export function generateThreeJsSdkModule(baseUrl: string, format: 'mjs' | 'ts' =
 
 const DEFAULT_BASE_URL = ${JSON.stringify(cleanBase)};
 
-function clamp(v, min, max) {
+function clamp(v${t(': number')}, min${t(': number')}, max${t(': number')})${t(': number')} {
   return Math.min(max, Math.max(min, v));
 }
 
-function seededNoise(n) {
+function seededNoise(n${t(': number')})${t(': number')} {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
   return x - Math.floor(x);
 }
@@ -472,7 +566,13 @@ function seededNoise(n) {
  * Generates crisp 512x512 seamless CanvasTexture (Albedo + Bump) for any of the 86 Turkish
  * procedural PBR materials (Calacatta Viola, Denizli Travertine, Herringbone Oak, Zellige, Boucle, Brass, etc.)
  */
-function synthesizeProceduralPbrTextures(THREE, recipe, repeatX, repeatY, maxAnisotropy) {
+function synthesizeProceduralPbrTextures(
+  THREE${t(': any')},
+  recipe${t(': any')},
+  repeatX${t(': number')},
+  repeatY${t(': number')},
+  maxAnisotropy${t(': number')},
+)${t(': { map: any; bumpMap: any }')} {
   if (typeof document === 'undefined') {
     return { map: null, bumpMap: null };
   }
@@ -487,6 +587,10 @@ function synthesizeProceduralPbrTextures(THREE, recipe, repeatX, repeatY, maxAni
   bumpCanvas.height = size;
   const bctx = bumpCanvas.getContext('2d');
 
+  if (!ctx || !bctx) {
+    return { map: null, bumpMap: null };
+  }
+
   const base = recipe.baseHex || '#D8D2C8';
   const secondary = recipe.secondaryHex || '#B5ABA0';
   const accent = recipe.accentHex || secondary;
@@ -498,7 +602,6 @@ function synthesizeProceduralPbrTextures(THREE, recipe, repeatX, repeatY, maxAni
   bctx.fillRect(0, 0, size, size);
 
   if (fam === 'marble') {
-    // Organic diagonal architectural stone veins
     for (let v = 0; v < 18; v++) {
       ctx.beginPath();
       bctx.beginPath();
@@ -525,11 +628,10 @@ function synthesizeProceduralPbrTextures(THREE, recipe, repeatX, repeatY, maxAni
     ctx.globalAlpha = 1;
     bctx.globalAlpha = 1;
   } else if (fam === 'travertine') {
-    // Horizontal vein-cut sedimentary bands + natural travertine pores
     for (let y = 0; y < size; y += 6) {
-      const t = Math.sin(y * 0.055) * 0.5 + 0.5;
-      ctx.fillStyle = t > 0.55 ? secondary : base;
-      ctx.globalAlpha = 0.28 + t * 0.25;
+      const n = Math.sin(y * 0.055) * 0.5 + 0.5;
+      ctx.fillStyle = n > 0.55 ? secondary : base;
+      ctx.globalAlpha = 0.28 + n * 0.25;
       ctx.fillRect(0, y, size, 4 + seededNoise(y) * 5);
     }
     ctx.globalAlpha = 0.22;
@@ -555,7 +657,6 @@ function synthesizeProceduralPbrTextures(THREE, recipe, repeatX, repeatY, maxAni
         ctx.fillStyle = alt ? base : secondary;
         ctx.globalAlpha = 0.85 + seededNoise(r * 31 + c * 17) * 0.15;
         ctx.fillRect(c * cw, r * rh, cw - 1.5, rh - 1.5);
-        // Wood fiber lines
         ctx.strokeStyle = accent;
         ctx.globalAlpha = 0.14;
         ctx.lineWidth = 1;
@@ -566,7 +667,6 @@ function synthesizeProceduralPbrTextures(THREE, recipe, repeatX, repeatY, maxAni
           ctx.lineTo((c + 1) * cw, gy + (seededNoise(r * 7 + g) - 0.5) * 3);
           ctx.stroke();
         }
-        // Grout / plank V-bevel seam in bump
         bctx.strokeStyle = '#383838';
         bctx.lineWidth = 2;
         bctx.strokeRect(c * cw + 1, r * rh + 1, cw - 2, rh - 2);
@@ -648,7 +748,6 @@ function synthesizeProceduralPbrTextures(THREE, recipe, repeatX, repeatY, maxAni
     }
     ctx.globalAlpha = 1;
   } else {
-    // Limewash plaster / microcement tonal clouds
     for (let i = 0; i < 90; i++) {
       const cx = seededNoise(i * 19.1) * size;
       const cy = seededNoise(i * 41.3) * size;
@@ -682,7 +781,7 @@ function synthesizeProceduralPbrTextures(THREE, recipe, repeatX, repeatY, maxAni
   return { map, bumpMap };
 }
 
-export function createMimarKatalogThree(config) {
+export function createMimarKatalogThree(config${t(': MimarKatalogThreeConfig')}) {
   if (!config || !config.THREE) {
     throw new Error('createMimarKatalogThree({ THREE, GLTFLoader, ... }) için THREE parametresi zorunludur.');
   }
@@ -714,11 +813,11 @@ export function createMimarKatalogThree(config) {
     textureLoader.setCrossOrigin('anonymous');
   }
 
-  const assetMetaCache = new Map();
-  const glbTemplateCache = new Map();
-  const materialCache = new Map();
+  const assetMetaCache = new Map${t('<string, any>')}();
+  const glbTemplateCache = new Map${t('<string, Promise<any>>')}();
+  const materialCache = new Map${t('<string, any>')}();
 
-  async function fetchJson(pathOrUrl, init) {
+  async function fetchJson(pathOrUrl${t(': string')}, init${t('?: RequestInit')})${t(': Promise<any>')} {
     const url = /^https?:\\/\\//i.test(pathOrUrl) ? pathOrUrl : \`\${baseUrl}\${pathOrUrl}\`;
     const resp = await fetch(url, init);
     if (!resp.ok) {
@@ -727,7 +826,7 @@ export function createMimarKatalogThree(config) {
     return resp.json();
   }
 
-  function parseGlbArrayBuffer(arrayBuffer, resourcePath = baseUrl + '/') {
+  function parseGlbArrayBuffer(arrayBuffer${t(': ArrayBuffer')}, resourcePath = baseUrl + '/')${t(': Promise<any>')} {
     if (!gltfLoader) {
       throw new Error('GLB yüklemek için createMimarKatalogThree({ THREE, GLTFLoader }) içinde GLTFLoader vermelisiniz.');
     }
@@ -736,8 +835,8 @@ export function createMimarKatalogThree(config) {
     });
   }
 
-  function markSharedResources(root) {
-    root.traverse((obj) => {
+  function markSharedResources(root${t(': any')}) {
+    root.traverse((obj${t(': any')}) => {
       if (obj.geometry) {
         obj.geometry.userData = obj.geometry.userData || {};
         obj.geometry.userData.__mkShared = true;
@@ -757,12 +856,12 @@ export function createMimarKatalogThree(config) {
     });
   }
 
-  function cloneInstanceWithOwnedMaterials(template) {
+  function cloneInstanceWithOwnedMaterials(template${t(': any')}) {
     const cloned = template.clone(true);
-    cloned.traverse((obj) => {
+    cloned.traverse((obj${t(': any')}) => {
       if (obj.isMesh && obj.material) {
         if (Array.isArray(obj.material)) {
-          obj.material = obj.material.map((m) => (m && typeof m.clone === 'function' ? m.clone() : m));
+          obj.material = obj.material.map((m${t(': any')}) => (m && typeof m.clone === 'function' ? m.clone() : m));
         } else if (typeof obj.material.clone === 'function') {
           obj.material = obj.material.clone();
         }
@@ -771,15 +870,15 @@ export function createMimarKatalogThree(config) {
     return cloned;
   }
 
-  async function loadGlbTemplate(url) {
+  async function loadGlbTemplate(url${t(': string')})${t(': Promise<any>')} {
     if (!gltfLoader) {
       throw new Error('GLB yüklemek için createMimarKatalogThree({ THREE, GLTFLoader }) içinde GLTFLoader vermelisiniz.');
     }
     if (!glbTemplateCache.has(url)) {
-      const promise = new Promise((resolve, reject) => {
+      const promise = new Promise${t('<any>')}((resolve, reject) => {
         gltfLoader.load(
           url,
-          (gltf) => {
+          (gltf${t(': any')}) => {
             markSharedResources(gltf.scene);
             resolve(gltf.scene);
           },
@@ -793,10 +892,10 @@ export function createMimarKatalogThree(config) {
     return cloneInstanceWithOwnedMaterials(template);
   }
 
-  function disposeObject(root, opts = {}) {
+  function disposeObject(root${t(': any')}, opts${t(': { forceShared?: boolean }')} = {}) {
     if (!root) return;
     const forceShared = Boolean(opts.forceShared);
-    root.traverse((obj) => {
+    root.traverse((obj${t(': any')}) => {
       if (obj.geometry && typeof obj.geometry.dispose === 'function') {
         if (forceShared || !obj.geometry.userData?.__mkShared) {
           obj.geometry.dispose();
@@ -846,7 +945,15 @@ export function createMimarKatalogThree(config) {
     assetMetaCache.clear();
   }
 
-  async function search(query = '', filters = {}) {
+  async function health() {
+    return fetchJson('/api/v1/health');
+  }
+
+  async function getCategories() {
+    return fetchJson('/api/v1/categories');
+  }
+
+  async function search(query = '', filters${t(': MimarKatalogSearchFilters')} = {}) {
     const params = new URLSearchParams();
     if (query) params.set('q', query);
     if (filters.category) params.set('category', filters.category);
@@ -854,15 +961,17 @@ export function createMimarKatalogThree(config) {
     if (filters.placement) params.set('placement', filters.placement);
     if (filters.source) params.set('source', filters.source);
     if (filters.maxWidthCm) params.set('maxWidthCm', String(filters.maxWidthCm));
+    if (filters.offset) params.set('offset', String(filters.offset));
+    if (filters.compact) params.set('compact', '1');
     params.set('limit', String(filters.limit || 24));
     return fetchJson(\`/api/v1/catalog?\${params.toString()}\`);
   }
 
-  function looksLikeSlugId(value) {
+  function looksLikeSlugId(value${t(': unknown')})${t(': boolean')} {
     return typeof value === 'string' && /^[a-z0-9]+-[a-z0-9-_]+$/i.test(value.trim());
   }
 
-  async function getAsset(idOrQuery) {
+  async function getAsset(idOrQuery${t(': string')})${t(': Promise<any>')} {
     if (assetMetaCache.has(idOrQuery)) {
       return assetMetaCache.get(idOrQuery);
     }
@@ -886,7 +995,7 @@ export function createMimarKatalogThree(config) {
     return best;
   }
 
-  function normalizeAndGroundModel(rawScene, asset, opts = {}) {
+  function normalizeAndGroundModel(rawScene${t(': any')}, asset${t(': any')}, opts${t(': MimarKatalogLoadAssetOptions')} = {}) {
     const wrapper = new THREE.Group();
     wrapper.name = \`MK_\${asset.slug || asset.id}\`;
     wrapper.add(rawScene);
@@ -908,7 +1017,6 @@ export function createMimarKatalogThree(config) {
     const size = new THREE.Vector3();
     box.getSize(size);
 
-    // Uniform 1:1 metric scale calibration for external models so every asset matches real cm dimensions
     if (isExternal && opts.normalizeScale !== false && size.x > 0.001 && size.y > 0.001 && size.z > 0.001) {
       const maxTarget = Math.max(target.width, target.height, target.depth);
       const maxRaw = Math.max(size.x, size.y, size.z);
@@ -952,18 +1060,16 @@ export function createMimarKatalogThree(config) {
       }
     }
 
-    // Apply requested finish tint on external GLBs when caller selects a non-original retail finish
     if (isExternal && opts.finishId && Array.isArray(asset.finishes)) {
-      const chosenFinish = asset.finishes.find((f) => f.id === opts.finishId);
+      const chosenFinish = asset.finishes.find((f${t(': any')}) => f.id === opts.finishId);
       if (chosenFinish && !chosenFinish.preserveOriginalTextures && chosenFinish.primaryHex) {
         const targetColor = new THREE.Color(chosenFinish.primaryHex);
-        wrapper.traverse((obj) => {
+        wrapper.traverse((obj${t(': any')}) => {
           if (obj.isMesh && obj.material) {
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             for (const m of mats) {
               if (!m.color || m.transparent || (m.metalness !== undefined && m.metalness > 0.72)) continue;
               if (m.map) {
-                // Blend gently with original PBR albedo texture so surface micro-detail stays rich
                 m.color.copy(targetColor).lerp(new THREE.Color('#FFFFFF'), 0.35);
               } else {
                 m.color.copy(targetColor);
@@ -976,7 +1082,7 @@ export function createMimarKatalogThree(config) {
 
     const castShadow = opts.castShadow !== false;
     const receiveShadow = opts.receiveShadow !== false;
-    wrapper.traverse((obj) => {
+    wrapper.traverse((obj${t(': any')}) => {
       if (obj.isMesh) {
         obj.castShadow = castShadow;
         obj.receiveShadow = receiveShadow;
@@ -1012,7 +1118,10 @@ export function createMimarKatalogThree(config) {
     };
   }
 
-  async function loadAsset(idOrQuery, opts = {}) {
+  async function loadAsset(
+    idOrQuery${t(': string')},
+    opts${t(': MimarKatalogLoadAssetOptions')} = {},
+  )${t(': Promise<MimarKatalogLoadedAsset>')} {
     const asset = await getAsset(idOrQuery);
     const finishId = opts.finishId || asset.defaultFinishId;
     const isComposed = Boolean(asset.composedRoom && asset.archetype === 'composed_room');
@@ -1027,18 +1136,17 @@ export function createMimarKatalogThree(config) {
     const rawScene = await loadGlbTemplate(glbUrl);
     const built = normalizeAndGroundModel(rawScene, asset, opts);
 
-    // Hydrate real external PBR child GLB furniture inside composed rooms automatically
     if (isComposed && opts.hydrateChildren !== false && Array.isArray(asset.composedRoom?.placements)) {
       const externalPlacements = asset.composedRoom.placements;
       const concurrency = 4;
       for (let i = 0; i < externalPlacements.length; i += concurrency) {
         const batch = externalPlacements.slice(i, i + concurrency);
         await Promise.all(
-          batch.map(async (pl) => {
+          batch.map(async (pl${t(': any')}) => {
             try {
               const childAsset = await getAsset(pl.assetId);
               if (!childAsset.modelSource || childAsset.modelSource.provider === 'procedural') {
-                return; // Already baked into room shell GLB
+                return;
               }
               const childLoaded = await loadAsset(childAsset.id, {
                 finishId: pl.finishId,
@@ -1067,11 +1175,11 @@ export function createMimarKatalogThree(config) {
     };
   }
 
-  async function loadSelection(opts = {}) {
+  async function loadSelection(opts${t(': MimarKatalogBuildOptions')} = {}) {
     const data = await fetchJson('/api/v1/selection/three-scene?format=json');
     const root = new THREE.Group();
     root.name = 'MimarKatalog_Selection';
-    const loadedItems = [];
+    const loadedItems${t(': MimarKatalogLoadedAsset[]')} = [];
 
     for (const item of data.items || []) {
       const loaded = await loadAsset(item.assetId, {
@@ -1093,7 +1201,7 @@ export function createMimarKatalogThree(config) {
     };
   }
 
-  async function loadMaterial(idOrQuery, opts = {}) {
+  async function loadMaterial(idOrQuery${t(': string')}, opts${t(': MimarKatalogLoadMaterialOptions')} = {})${t(': Promise<any>')} {
     const resolution = opts.resolution || '2k';
     const repeat = Array.isArray(opts.repeat) ? opts.repeat : [1, 1];
     const maxAnisotropy = opts.maxAnisotropy ?? (opts.isSoftwareGl ? 1 : 8);
@@ -1102,7 +1210,7 @@ export function createMimarKatalogThree(config) {
       return materialCache.get(cacheKey);
     }
 
-    let desc = null;
+    let desc${t(': any')} = null;
     if (looksLikeSlugId(idOrQuery)) {
       try {
         desc = await fetchJson(\`/api/v1/materials/\${encodeURIComponent(idOrQuery)}/three-material?resolution=\${encodeURIComponent(resolution)}\`);
@@ -1118,7 +1226,7 @@ export function createMimarKatalogThree(config) {
     }
 
     const p = desc.threeParams;
-    const matParams = {
+    const matParams${t(': Record<string, any>')} = {
       name: \`MK_\${desc.slug}\`,
       color: new THREE.Color(p.color),
       roughness: clamp(p.roughness, 0.04, 1.0),
@@ -1139,12 +1247,12 @@ export function createMimarKatalogThree(config) {
     const MaterialCtor = THREE.MeshPhysicalMaterial || THREE.MeshStandardMaterial;
     const mat = new MaterialCtor(matParams);
 
-    const loadTex = (url, isAlbedo) =>
+    const loadTex = (url${t(': string | undefined')}, isAlbedo${t(': boolean')})${t(': Promise<any>')} =>
       new Promise((resolve) => {
         if (!url) return resolve(null);
         textureLoader.load(
           url,
-          (tex) => {
+          (tex${t(': any')}) => {
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
             tex.repeat.set(repeat[0], repeat[1]);
@@ -1203,9 +1311,14 @@ export function createMimarKatalogThree(config) {
     return mat;
   }
 
-  async function applyHdri(scene, renderer, idOrQuery = 'hdri-kloofendal-48d-puresky', opts = {}) {
+  async function applyHdri(
+    scene${t(': any')},
+    renderer${t(': any')},
+    idOrQuery = 'hdri-kloofendal-48d-puresky',
+    opts${t(': MimarKatalogHdriOptions')} = {},
+  )${t(': Promise<MimarKatalogHdriResult>')} {
     const resolution = opts.resolution || '2k';
-    let desc = null;
+    let desc${t(': any')} = null;
     if (looksLikeSlugId(idOrQuery)) {
       try {
         desc = await fetchJson(\`/api/v1/hdris/\${encodeURIComponent(idOrQuery)}/three-lighting?resolution=\${encodeURIComponent(resolution)}\`);
@@ -1226,7 +1339,7 @@ export function createMimarKatalogThree(config) {
       renderer.toneMappingExposure = opts.exposure ?? desc.recommendedExposure;
     }
 
-    let envRT = null;
+    let envRT${t(': any')} = null;
     const pmrem = renderer ? new THREE.PMREMGenerator(renderer) : null;
     if (pmrem) pmrem.compileEquirectangularShader();
 
@@ -1263,7 +1376,7 @@ export function createMimarKatalogThree(config) {
 
     if (pmrem) pmrem.dispose();
 
-    const lights = [];
+    const lights${t(': any[]')} = [];
     if (opts.addSunRig !== false) {
       const rig = desc.sunRig;
       const sun = new THREE.DirectionalLight(rig.colorHex, rig.intensity);
@@ -1300,7 +1413,7 @@ export function createMimarKatalogThree(config) {
     };
   }
 
-  function normalizeTr(str) {
+  function normalizeTr(str${t(': unknown')})${t(': string')} {
     return String(str || '')
       .toLowerCase()
       .replace(/ç/g, 'c')
@@ -1313,14 +1426,14 @@ export function createMimarKatalogThree(config) {
       .trim();
   }
 
-  async function resolvePresetId(endpoint, query) {
+  async function resolvePresetId(endpoint${t(': string')}, query${t(': string')})${t(': Promise<string>')} {
     const data = await fetchJson(endpoint);
     const list = data.presets || [];
-    const exact = list.find((p) => p.id === query);
+    const exact = list.find((p${t(': any')}) => p.id === query);
     if (exact) return exact.id;
     const normQ = normalizeTr(query);
     const tokens = normQ.split(/\\s+/).filter(Boolean);
-    let best = null;
+    let best${t(': string | null')} = null;
     let bestScore = 0;
     for (const p of list) {
       const hay = normalizeTr(\`\${p.id} \${p.labelTr || p.label || ''} \${p.subtitleTr || p.description || ''} \${p.configBadgeTr || ''}\`);
@@ -1336,9 +1449,12 @@ export function createMimarKatalogThree(config) {
     return best || list[0]?.id || query;
   }
 
-  async function buildFloorplan(planOrPresetId, opts = {}) {
-    let glbBuf;
-    let sceneDescriptor;
+  async function buildFloorplan(
+    planOrPresetId${t(': string | Record<string, any>')},
+    opts${t(': MimarKatalogBuildOptions')} = {},
+  )${t(': Promise<MimarKatalogLoadedFloorplan>')} {
+    let glbBuf${t(': ArrayBuffer')};
+    let sceneDescriptor${t(': any')};
     if (typeof planOrPresetId === 'string') {
       let presetId = looksLikeSlugId(planOrPresetId)
         ? planOrPresetId
@@ -1367,7 +1483,7 @@ export function createMimarKatalogThree(config) {
     const gltf = await parseGlbArrayBuffer(glbBuf);
     const group = gltf.scene;
     group.name = \`MK_Floorplan_\${sceneDescriptor.projectName || 'Shell'}\`;
-    group.traverse((obj) => {
+    group.traverse((obj${t(': any')}) => {
       if (obj.isMesh) {
         obj.castShadow = opts.castShadow !== false;
         obj.receiveShadow = opts.receiveShadow !== false;
@@ -1379,15 +1495,18 @@ export function createMimarKatalogThree(config) {
       object: group,
       sceneDescriptor,
       stories: sceneDescriptor.stories || [],
-      rooms: sceneDescriptor.stories?.flatMap((s) => s.rooms) || [],
+      rooms: sceneDescriptor.stories?.flatMap((s${t(': any')}) => s.rooms) || [],
       cameras: sceneDescriptor.cameras || [],
       dispose: () => disposeObject(group),
     };
   }
 
-  async function buildApartment(inputOrPresetId, opts = {}) {
-    let glbBuf;
-    let sceneDescriptor;
+  async function buildApartment(
+    inputOrPresetId${t(': string | Record<string, any>')},
+    opts${t(': MimarKatalogBuildOptions')} = {},
+  )${t(': Promise<MimarKatalogLoadedApartment>')} {
+    let glbBuf${t(': ArrayBuffer')};
+    let sceneDescriptor${t(': any')};
     if (typeof inputOrPresetId === 'string') {
       let presetId = looksLikeSlugId(inputOrPresetId)
         ? inputOrPresetId
@@ -1416,7 +1535,7 @@ export function createMimarKatalogThree(config) {
     const gltf = await parseGlbArrayBuffer(glbBuf);
     const group = gltf.scene;
     group.name = \`MK_Apartment_\${sceneDescriptor.projectName || 'Building'}\`;
-    group.traverse((obj) => {
+    group.traverse((obj${t(': any')}) => {
       if (obj.isMesh) {
         obj.castShadow = opts.castShadow !== false;
         obj.receiveShadow = opts.receiveShadow !== false;
@@ -1435,6 +1554,8 @@ export function createMimarKatalogThree(config) {
 
   return {
     baseUrl,
+    health,
+    getCategories,
     search,
     getAsset,
     loadAsset,

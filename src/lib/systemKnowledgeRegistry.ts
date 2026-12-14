@@ -247,6 +247,9 @@ export const SYSTEM_CAPABILITIES: SystemFeatureCapability[] = [
       'server.ts',
     ],
     endpoints: [
+      'GET /api/v1/health',
+      'GET /api/v1/categories',
+      'GET /api/v1/docs/:name',
       'GET /api/v1/three/sdk.mjs',
       'GET /api/v1/three/sdk.ts',
       'GET /api/v1/three/ai-prompt',
@@ -446,8 +449,26 @@ export const SYSTEM_API_ROUTES: ApiRouteDoc[] = [
   },
   {
     method: 'GET',
+    path: '/api/v1/health',
+    purpose: 'Canlı servis sağlık kontrolü, CORS/CORP durumu ve katalog/PBR/HDRI adet özeti',
+    aiUsage: 'Harici sitelerin (ör. muhendislik-site.vercel.app) ve container sağlık denetimlerinin bağlantı doğrulaması',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/categories',
+    purpose: '14 ana kategori, alt ürün grupları, yerleşim tipleri ve sağlayıcı dağılımı (~3 KB hafif ağaç)',
+    aiUsage: '10 MB katalog çekmeden kategori/filtre menüsü kurma',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/docs/:name',
+    purpose: 'Proje kökündeki Markdown rehberlerini (`readme`, `architecture`, `ai-model-fetch-guide`, `muhendislik-site-integration`, `master`) HTTP üzerinden `text/markdown` olarak sunar',
+    aiUsage: 'Harici AI ajanlarının mimari ve entegrasyon belgelerini doğrudan URL ile çekmesi',
+  },
+  {
+    method: 'GET',
     path: '/api/v1/catalog',
-    purpose: '1.006 3D varlığı Türkçe arama, kategori, alt grup, yerleşim, kaynak ve genişlik ile filtreler',
+    purpose: '1.006 3D varlığı Türkçe arama, kategori, alt grup, yerleşim, kaynak ve genişlik ile filtreler (`?compact=1&limit=24&offset=0` ve mutlak `previewImageUrl` destekli)',
     aiUsage: 'Oda veya bina kurarken uygun 1:1 metrik varlık ID’si ve GLB URL’si bulma',
   },
   {
@@ -702,6 +723,11 @@ export const CODEBASE_MODULE_MAP: CodebaseModuleDoc[] = [
     editCaution: 'Tarayıcı bileşenleri Node-only `serverThreeGlbExporter.ts` yerine yalnızca saf `threeMetadata.ts` ve `threeSdkGenerator.ts` dosyalarını import etmelidir; değişiklikler `threeJsIntegration.test.ts` ile doğrulanmalıdır.',
   },
   {
+    path: 'README.md, ARCHITECTURE.md, AI_MODEL_FETCH_GUIDE.md, MUHENDISLIK_SITE_INTEGRATION.md & Dockerfile',
+    role: 'Harici site entegrasyonu ve dış yapay zekâ ajanları için eksiksiz Markdown dokümantasyon seti (sistem haritası, sıfır-token model çekme rehberi, `muhendislik-site.vercel.app` Next.js 16 + `three@0.172` entegrasyon planı ve Cloud Run/Railway/Render production Docker yapılandırması).',
+    editCaution: 'Yeni API ucu veya ortam değişkeni eklendiğinde bu rehberler `/api/v1/docs/:name` çıktısıyla birlikte güncel tutulmalıdır.',
+  },
+  {
     path: 'src/lib/systemKnowledgeRegistry.ts & SYSTEM_KNOWLEDGE_BASE.json',
     role: 'Sürekli güncellenen Sistem Hafızası veri modeli, canlı sayaç hesaplayıcı, Markdown devir paketi üreticisi ve kalıcı değişiklik günlüğü.',
     editCaution: 'Projeye özellik eklendiğinde, değiştirildiğinde veya kaldırıldığında bu iki dosya mutlaka güncellenmelidir.',
@@ -727,9 +753,31 @@ export const AI_MAINTENANCE_CONTRACT: string[] = [
 
 export const DEFAULT_PERSISTENT_KNOWLEDGE_STORE: PersistentKnowledgeStore = {
   schemaVersion: '1.0',
-  lastUpdatedAt: '2026-12-05T03:35:00Z',
+  lastUpdatedAt: '2026-12-14T12:15:00Z',
   maintenanceProtocolVersion: '1.0',
   entries: [
+    {
+      id: 'kb-external-site-integration-docs',
+      date: '2026-12-14',
+      status: 'active',
+      scope: 'architecture',
+      title: 'Harici Site Entegrasyonu (muhendislik-site.vercel.app), Strict-TS SDK & Markdown Rehber Seti',
+      summary:
+        'Harici Next.js 16 / React 19 / TypeScript strict / WASM CAD sitelerine sorunsuz bağlanmak için `/api`, `/assets` ve `/llms.txt` üzerinde `CORS=*` + `Cross-Origin-Resource-Policy: cross-origin` eklendi, `getBaseUrl()` gelen `Host`/`x-forwarded-host` önceliğine geçirildi, `/api/v1/catalog` mutlak `previewImageUrl` + `?compact=1&offset=` sayfalaması kazandı, `sdk.ts` `tsc --strict` 0 hata ile derlenecek biçimde tam tiplendirildi ve `/api/v1/health`, `/api/v1/categories`, `/api/v1/docs/:name` uçları ile 4 kök Markdown rehberi + `Dockerfile` eklendi.',
+      aiNotes:
+        'Harici `muhendislik-site` reposundaki AI ajanı doğrudan `MUHENDISLIK_SITE_INTEGRATION.md` ve `AI_MODEL_FETCH_GUIDE.md` belgelerini okuyup `GET /api/v1/three/sdk.ts` + `NEXT_PUBLIC_MIMARKATALOG_API_URL` ile entegrasyonu tek seferde kurmalıdır.',
+      affectedFiles: [
+        'server.ts',
+        'src/lib/threeSdkGenerator.ts',
+        'src/lib/threeJsIntegration.test.ts',
+        'README.md',
+        'ARCHITECTURE.md',
+        'AI_MODEL_FETCH_GUIDE.md',
+        'MUHENDISLIK_SITE_INTEGRATION.md',
+        'Dockerfile',
+        '.env.example',
+      ],
+    },
     {
       id: 'kb-threejs-dual-engine',
       date: '2026-12-14',

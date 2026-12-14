@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { NodeIO } from '@gltf-transform/core';
 import { INITIAL_TURKISH_ASSETS as ARCHITECTURAL_CATALOG } from './catalogData';
 import { TURKISH_PBR_MATERIALS } from './pbrMaterialLibrary';
@@ -257,7 +261,40 @@ test('Generated Three.js Plug-and-Play SDK (.mjs & .ts) parses as valid ESM and 
   assert.ok(mjsSource.includes('buildFloorplan'));
   assert.ok(mjsSource.includes('buildApartment'));
   assert.ok(tsSource.includes('export function createMimarKatalogThree'));
+  assert.ok(tsSource.includes('export interface MimarKatalogThreeConfig'));
+  assert.ok(tsSource.includes('export interface MimarKatalogSearchFilters'));
+  assert.ok(mjsSource.includes('health'));
+  assert.ok(mjsSource.includes('getCategories'));
+  assert.ok(mjsSource.includes('compact'));
   assert.ok(tsSource.includes('eslint-disable'));
+
+  // Compile generated sdk.ts under TypeScript --strict (mirrors Next.js strict: true projects)
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mk-sdk-strict-'));
+  const tmpTsFile = path.join(tmpDir, 'mimarkatalog-sdk.ts');
+  try {
+    fs.writeFileSync(tmpTsFile, tsSource, 'utf8');
+    const tscBin = path.resolve(process.cwd(), 'node_modules/.bin/tsc');
+    execFileSync(
+      tscBin,
+      [
+        '--ignoreConfig',
+        '--strict',
+        '--noEmit',
+        '--target',
+        'ES2022',
+        '--module',
+        'ESNext',
+        '--moduleResolution',
+        'bundler',
+        '--lib',
+        'ES2022,DOM',
+        tmpTsFile,
+      ],
+      { stdio: 'pipe' },
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 
   // Dynamically import the generated ESM source via data URL to guarantee 0 syntax errors
   const dataUrl = `data:text/javascript;base64,${Buffer.from(mjsSource, 'utf8').toString('base64')}`;
